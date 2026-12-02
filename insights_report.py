@@ -33,7 +33,7 @@ def load(days):
         return turns,found,events
     finally:db.close()
 
-FUNNEL=(('open_teaser','Bấm lời chào'),('open_button','Bấm nút trợ lý'),('size_chip','Chọn size nhanh'),('filter','Bấm lọc kiểu dáng'),('add_to_cart','Thêm vào giỏ từ chat'),('add_to_cart_failed','Thêm giỏ lỗi'),('checkout','Bấm thanh toán từ chat'))
+FUNNEL=(('open_teaser','Bấm lời chào'),('open_button','Bấm nút trợ lý'),('size_chip','Chọn size nhanh'),('quick_reply','Bấm nút trả lời nhanh'),('filter','Bấm lọc kiểu dáng'),('add_to_cart','Thêm vào giỏ từ chat'),('add_to_cart_failed','Thêm giỏ lỗi'),('checkout','Bấm thanh toán từ chat'))
 
 def funnel(events):
     out=[]

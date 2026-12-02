@@ -18,3 +18,7 @@
 .filters button[aria-pressed="true"]{background:#8b5a3c;border-color:#8b5a3c;color:#fff}
 .stock .more{font-weight:600;font:inherit;width:100%;margin-top:8px;padding:10px;border-radius:12px;border:1px dashed #b08b70;background:transparent;color:#5b3a29;cursor:pointer}
 .option[hidden]{display:none}
+.quick{display:flex;flex-wrap:wrap;gap:8px;margin:-4px 0 12px}
+.quick button{width:auto;margin:0;min-height:40px;padding:8px 14px;border-radius:999px;background:#fff;color:var(--brand);border:1.5px solid var(--brand);font-weight:600;line-height:1.2}
+.quick.sizes button{min-width:50px}
+@media(hover:hover){.quick button:hover{background:#f4e9df}}

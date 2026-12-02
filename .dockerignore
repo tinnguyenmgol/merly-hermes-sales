@@ -59,6 +59,7 @@
 !media_urls.py
 !catalog_query.py
 !catalog_facets.py
+!quick_replies.py
 !collection_catalog.py
 
 !policy_knowledge.py

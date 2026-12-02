@@ -87,7 +87,18 @@ def validate(report,request_id,args,turn_started=None):
             allowed={'missing_access_token','haravan_unavailable','variant_count_changed_or_incomplete','variant_lookup_budget_exceeded','variant_size_metadata_unverified','variant_color_metadata_unverified'}
             if isinstance(code,str) and (code in allowed or re.fullmatch(r'haravan_http_[1-5][0-9]{2}',code)):issues.append({'stage':entry['stage'],'code':code})
             else:issues.append({'stage':entry['stage'],'code':'source_unavailable'})
-    return {'mode':'all_options','model_code':report['model_code'],'size':report['size'],'color_filter':report.get('color_filter'),'complete':report['complete'],'coverage':coverage,'variants':cleaned,'checked_at':report.get('checked_at'),'issues':issues,'source_status':'catalog_loading' if report.get('status')=='catalog_loading' else 'ready'}
+    result={'mode':'all_options','model_code':report['model_code'],'size':report['size'],'color_filter':report.get('color_filter'),'complete':report['complete'],'coverage':coverage,'variants':cleaned,'checked_at':report.get('checked_at'),'issues':issues,'source_status':'catalog_loading' if report.get('status')=='catalog_loading' else 'ready'}
+    sizes=report.get('model_sizes')
+    if isinstance(sizes,list) and len(sizes)<=9 and all(type(x) is int and 35<=x<=43 for x in sizes) and sizes==sorted(set(sizes)):result['model_sizes']=list(sizes)
+    related=report.get('related_models')
+    if isinstance(related,list) and not coverage['candidate_products']:
+        clean=[]
+        for r in related[:5]:
+            if not isinstance(r,dict) or not isinstance(r.get('model_code'),str) or not re.fullmatch(r'[0-9]{3,5}(?:-[0-9a-z]{1,4})?',r['model_code']):continue
+            sz=r.get('sizes') if isinstance(r.get('sizes'),list) and all(type(x) is int and 35<=x<=43 for x in r['sizes']) else []
+            clean.append({'model_code':r['model_code'],'sizes':sorted(set(sz))[:9],'has_requested_size':report['size'] in sz})
+        if clean:result['related_models']=clean
+    return result
 
 def unverified(args):
     result={'mode':'unverified','complete':False,'variants':[]}
@@ -238,7 +249,12 @@ def summary(report):
         import product_discovery
         return product_discovery.summary(report)
     if report['mode']=='groups':return 'Em đã kiểm tra '+str(len(report['groups']))+' mẫu/size chị hỏi, kết quả ở các thẻ bên dưới ạ.'
-    if report.get('operation_status')=='no_match':return 'Em chưa tìm thấy mẫu '+str(report.get('model_code') or 'này')+' trong danh mục ạ. Chị kiểm tra giúp em mã mẫu, hoặc gửi tên/ảnh mẫu để em tìm nhé.'
+    if report.get('operation_status')=='no_match':
+        related=report.get('related_models') or []
+        if related:
+            names=', '.join(r['model_code']+(' (có size '+str(report['size'])+')' if r['has_requested_size'] else '') for r in related[:3])
+            return 'Em chưa thấy mã '+str(report.get('model_code'))+' trong danh mục ạ. Shop có mẫu gần mã này: '+names+'. Chị muốn em kiểm tra mẫu nào, hoặc em tìm mẫu tương tự size '+str(report['size'])+' cho chị nhé?'
+        return 'Em chưa tìm thấy mẫu '+str(report.get('model_code') or 'này')+' trong danh mục ạ. Chị gửi giúp em tên hoặc ảnh mẫu, hoặc cho em biết kiểu giày chị thích (cao gót, giày bệt, sandal…) để em tìm mẫu còn size '+str(report.get('size') or '')+' nhé.'
     if report.get('operation_status')=='catalog_loading':return 'Hệ thống đang cập nhật danh mục nên em chưa tra được ngay ạ. '+RETRY
     if report.get('operation_status')=='source_error' or report['mode']=='unverified':return 'Em chưa lấy được số tồn kho lúc này nên chưa trả đủ thông tin cho chị được ạ. '+RETRY
     if report.get('recheck_failed'):return 'Em chưa kiểm tra lại được lúc này ạ. Thông tin bên dưới là kết quả em tra lúc nãy, không phải số tồn mới nhất.'
@@ -249,7 +265,12 @@ def summary(report):
             colors=list(dict.fromkeys(r['color'] for r in report['variants'] if r['available'] is True and isinstance(r.get('color'),str) and r['color']))
             listed=(' màu '+', '.join(colors[:4])) if colors and not report.get('color_filter') else ''
             return scope+' hiện còn hàng'+listed+' ạ. Chị xem ảnh và giá ở thẻ bên dưới, ưng màu nào chị bấm "Thêm vào giỏ" là đặt được luôn ạ.'
-        if not report['variants']:return scope+' hiện không có trong danh mục ạ. Chị có muốn em xem size hoặc màu khác không?'
+        if not report['variants']:
+            sizes=report.get('model_sizes') or []
+            if sizes and report.get('size') not in sizes:
+                span=(str(sizes[0])+'–'+str(sizes[-1])) if len(sizes)>1 and sizes==list(range(sizes[0],sizes[-1]+1)) else ', '.join(map(str,sizes))
+                return 'Mẫu '+str(report.get('model_code'))+' không sản xuất size '+str(report['size'])+' ạ (mẫu này có size '+span+'). Chị muốn em tìm mẫu tương tự còn size '+str(report['size'])+' cho chị không ạ?'
+            return scope+' hiện không có lựa chọn nào ạ. Chị muốn em tìm mẫu tương tự còn size '+str(report.get('size'))+' cho chị không ạ?'
         return scope+' hiện đã hết hàng ạ. Chị có muốn em xem size, màu khác hoặc mẫu tương tự không?'
     if positive:return scope+': em mới kiểm tra được một phần kho, hiện thấy '+str(positive)+' lựa chọn còn hàng ở thẻ bên dưới; có thể vẫn còn lựa chọn khác ạ.'
     return scope+': em mới kiểm tra được một phần kho nên chưa chắc chắn còn hay hết ạ. '+RETRY

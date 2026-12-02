@@ -194,6 +194,14 @@ def present(data,rid,started,strip_links=False):
     if body.get('needs_clarification') and not has_positive and not any(positive(q) for q in quotes) and not only_question(text):
         reasons.append('unverified_inventory')
         body.update(reply=FAILURE,answer_mode='evidence_guard',lookup_incomplete=True,needs_clarification=False)
+    # A last line "Lựa chọn: A | B" becomes buttons instead of text.
+    if body.get('answer_mode')=='native':
+        import quick_replies
+        body['reply'],options=quick_replies.from_text(body['reply'])
+        if options:body['suggestions']=options
+    else:
+        import quick_replies
+        body['reply']=quick_replies.from_text(body['reply'])[0]
     # Product links already sit on the cards below the reply.
     if body.get('answer_mode')=='native' and (body.get('stock_options') or body.get('quotes') or body.get('products')):body['reply']=strip_product_links(body['reply'])
     body['_guard_reasons']=list(dict.fromkeys(reasons))

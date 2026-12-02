@@ -27,7 +27,7 @@
     "/tools/search_products": {
       "post": {
         "operationId": "search_products",
-        "summary": "Find verified-positive customer choices using fresh stock. REQUIRED: size explicitly confirmed by customer. If size is unknown, ask the customer BEFORE calling; never invent size or repeat missing-size calls. Catalog-only browsing is unavailable.",
+        "summary": "Find verified-positive customer choices using fresh stock. REQUIRED: size the customer gave, or the size_guide reference size for a foot length the customer gave. If neither is known, ask the customer BEFORE calling; never invent size or repeat missing-size calls. Catalog-only browsing is unavailable.",
         "requestBody": {
           "required": true,
           "content": {
@@ -50,7 +50,7 @@
                   },
                   "size": {
                     "type": "integer",
-                    "description": "Shoe size explicitly selected, NOT inferred as confirmed.",
+                    "description": "Shoe size the customer said, or the reference size from size_guide for a foot length the customer gave (say it is a reference size). Never a guess.",
                     "minimum": 35,
                     "maximum": 43
                   },
@@ -197,7 +197,7 @@
                 "properties": {
                   "size": {
                     "type": "integer",
-                    "description": "Shoe size explicitly selected, NOT inferred as confirmed.",
+                    "description": "Shoe size the customer said, or the reference size from size_guide for a foot length the customer gave (say it is a reference size). Never a guess.",
                     "minimum": 35,
                     "maximum": 43
                   },
