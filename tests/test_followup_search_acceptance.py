@@ -35,7 +35,7 @@ def test_error_never_promotes_evidence(data):
     r=tool_payload.unpack(json.dumps(payload),NAME)
     assert 'stock_report' not in r and r.get('status') not in ('approved','ok')
 
-def matrix(source,monkeypatch,count=40):
+def matrix(source,monkeypatch,count=60):
     source['products']=[]
     for i in range(count):
         p=product(100+i,1);p['title']='Giày cao gót 7cm fixture';p['variants'][0].update(option1='Đen',option2='42',inventory_quantity=0)
@@ -51,7 +51,7 @@ def test_hint_beyond_first_window_gets_fresh_validation(source,monkeypatch):
     matrix(source,monkeypatch);start=time.time();args={'size':42,'color':'Đen','heel_selection':'7'}
     result,error=m.invoke('search_products',args);assert not error
     r=stock_report.validate(result['stock_report'],None,args,start)
-    assert r['scan']['products_examined']<=24 and r['coverage']['omitted_products']>0
+    assert r['scan']['products_examined']<=40 and r['coverage']['omitted_products']>0
     assert any(v['variant_id']==130001 and v['known_available']==2 for v in r['variants'])
     assert source['calls'][0]==[130001]
     assert all('_stock_hint' not in p for p in r['products'])

@@ -1,7 +1,11 @@
 """Customer display projection, after evidence validation. No inventory lookup/NLU."""
 import copy
 from catalog_query import norm
+from catalog_facets import color_matches
 MAX_CARDS=4
+# A broad search (no model code) lists every verified in-stock product it
+# found, grouped by style on the page; other answers keep four cards.
+LIST_CARDS=12
 
 def positive(row):
     return isinstance(row,dict) and all(type(row.get(k)) is int and 0<row[k]<10**16 for k in ('product_id','variant_id')) and type(row.get('known_available')) is int and row['known_available']>0
@@ -26,7 +30,7 @@ def scopes(report):
     return [scope] if scope else []
 
 def matches(row,scope):
-    return ('variant_pairs' not in scope or (row.get('product_id'),row.get('variant_id')) in scope['variant_pairs']) and ('size' not in scope or str(scope['size'])==row.get('size')) and ('color' not in scope or norm(scope['color'])==norm(row.get('color')))
+    return ('variant_pairs' not in scope or (row.get('product_id'),row.get('variant_id')) in scope['variant_pairs']) and ('size' not in scope or str(scope['size'])==row.get('size')) and ('color' not in scope or color_matches(scope['color'],row.get('color')))
 
 def lead(original,shown):
     """Deterministic lead-in for a projected card set, consultant voice.
@@ -63,13 +67,16 @@ def project(answer):
     parents=set();first=[];rest=[]
     for row in unique:
         (rest if row['product_id'] in parents else first).append(row);parents.add(row['product_id'])
-    selected_ids={r['variant_id'] for r in (first+rest)[:MAX_CARDS]}
+    report_in=answer.get('stock_options')
+    limit=LIST_CARDS if isinstance(report_in,dict) and report_in.get('mode')=='discovery' and not answer.get('quotes') else MAX_CARDS
+    # One card per product when listing broadly; extra sizes/colors stay behind.
+    selected_ids={r['variant_id'] for r in (first if limit==LIST_CARDS else first+rest)[:limit]}
 
     def take(rows):
         selected=[]
         for row in rows:
             vid=row.get('variant_id')
-            if type(vid) is not int or vid not in selected_ids or vid in seen or len(shown)>=MAX_CARDS:continue
+            if type(vid) is not int or vid not in selected_ids or vid in seen or len(shown)>=limit:continue
             seen.add(vid);shown.append(row);selected.append(row)
         return selected
     def report_view(report):
@@ -90,5 +97,5 @@ def project(answer):
     out['source_links']=[u for u in out.get('source_links',[]) if isinstance(u,str) and ('/products/' not in u or u in allowed)]
     if any(k in answer for k in ('stock_options','quotes','products')) and (answer.get('answer_mode')=='evidence_guard' or answer.get('engine')=='haravan-readonly'):
         out['reply']=lead(answer.get('stock_options'),shown)
-    out['listing']={'mode':'verified_positive_only','shown':len(shown),'verified_positive_skus':total,'shown_products':len({r['product_id'] for r in shown}),'verified_positive_products':total_products,'has_more_products':total_products>len({r['product_id'] for r in shown}),'has_more':total>len(shown),'limit':MAX_CARDS}
+    out['listing']={'mode':'verified_positive_only','shown':len(shown),'verified_positive_skus':total,'shown_products':len({r['product_id'] for r in shown}),'verified_positive_products':total_products,'has_more_products':total_products>len({r['product_id'] for r in shown}),'has_more':total>len(shown),'limit':limit}
     return out

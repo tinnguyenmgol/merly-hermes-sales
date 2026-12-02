@@ -44,7 +44,7 @@
                   },
                   "color": {
                     "type": "string",
-                    "description": "Customer selected color.",
+                    "description": "Customer selected color, as said. A broad color word (\"đỏ\") also returns near shades (đỏ đô, mận); a specific shade stays exact.",
                     "minLength": 1,
                     "maxLength": 40
                   },
@@ -68,7 +68,7 @@
                   },
                   "limit": {
                     "type": "integer",
-                    "description": "Max product cards.",
+                    "description": "Legacy; broad searches list every verified in-stock product (up to 12 cards with style filters).",
                     "minimum": 1,
                     "maximum": 6
                   },

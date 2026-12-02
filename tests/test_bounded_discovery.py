@@ -29,11 +29,12 @@ def test_reaches_positive_inventory_after_first_four(items,monkeypatch):
         return [{'variant_id':v,'loc_id':loc,'qty_available':1 if v//1000>=104 and i==0 else 0} for v in values for i,loc in enumerate(t.LOCATIONS)]
     monkeypatch.setattr(t.h,'inventory',inventory)
     report=checked();positive=customer_listing.positive_rows(report)
-    assert {r['product_id'] for r in positive}=={104,105,106,107}
-    assert len(state['calls'])==8 and report['scan']['stop_reason']=='enough_positive'
-    assert report['coverage']['omitted_products']==4 and not report['complete']
+    # Broad requests list every in-stock product (owner rule), not the first four.
+    assert {r['product_id'] for r in positive}=={104,105,106,107,108,109,110,111}
+    assert state['calls']==[[100001],list(range(101001,111001,1000)),[111001]] and report['scan']['stop_reason']=='exhausted'
+    assert report['coverage']['omitted_products']==0 and report['complete']
     visible=customer_listing.project({'reply':'fixture','stock_options':report})
-    assert visible['listing']['shown']==4 and all(r['known_available']>0 for r in visible['stock_options']['variants'])
+    assert visible['listing']['shown']==8 and all(r['known_available']>0 for r in visible['stock_options']['variants'])
 
 def test_cached_color_ranking_is_not_a_fresh_inventory_filter(items,monkeypatch):
     state,prepare=items;rows=prepare(6);rows[4]['variants'][0]['option1']='Trắng'
@@ -49,12 +50,12 @@ def test_cached_color_ranking_is_not_a_fresh_inventory_filter(items,monkeypatch)
     monkeypatch.setattr(t.h,'inventory',lambda ids,locs:[{'variant_id':int(v),'loc_id':loc,'qty_available':1 if int(v)//1000==104 and i==0 else 0} for v in ids.split(',') for i,loc in enumerate(t.LOCATIONS)])
     report=checked(limit=1)
     assert customer_listing.positive_rows(report)[0]['product_id']==104
-    assert visited==[100,101,102,103,105,104]
+    assert visited[0]==100 and sorted(visited[1:5])==[101,102,103,105] and visited[5]==104
 
 def test_scan_cap_is_partial_not_global_no_match(items):
-    _,prepare=items;prepare(30,color='Kem Sữa')
+    _,prepare=items;prepare(50,color='Kem Sữa')
     report=checked()
-    assert len(report['products'])==24 and report['coverage']['omitted_products']==6
+    assert len(report['products'])==40 and report['coverage']['omitted_products']==10
     assert report['scan']['stop_reason']=='product_limit' and not report['complete']
     assert report['operation_status']=='partial_no_match' and not report['variants']
     assert 'chưa kiểm tra hết' in stock_report.summary(report)
@@ -84,7 +85,7 @@ def test_expired_budget_never_starts_inventory_or_next_product(items,monkeypatch
     assert len(reads)==3 and not state['calls'] and len(report['products'])==1
     assert report['scan']['stop_reason']=='time_limit' and not report['complete']
 
-@pytest.mark.parametrize('field,value',[('positive_variants',99),('products_examined',0),('target',5),('stop_reason','invented')])
+@pytest.mark.parametrize('field,value',[('positive_variants',99),('products_examined',0),('target',13),('stop_reason','invented')])
 def test_scan_metadata_is_checked(items,field,value):
     _,prepare=items;prepare(2);start=time.time();args=query()
     raw=t.dispatch('search_products',args)['stock_report'];raw['scan'][field]=value
@@ -105,12 +106,12 @@ def test_joint_variant_ranking_uses_more_than_twelve_cached_variants(items):
     assert [r['variant_id'] for r in customer_listing.positive_rows(report)]==[101014]
 
 def test_variant_bound_is_not_global_zero(items,monkeypatch):
-    state,prepare=items;rows=prepare(2);p=product(100,60);p.update(title='Giày cao gót 10cm fixture',handle='fixture-100')
+    state,prepare=items;rows=prepare(2);p=product(100,100);p.update(title='Giày cao gót 10cm fixture',handle='fixture-100')
     for v in p['variants']:v.update(option1='Đen',option2='42')
     state['products']=[p,rows[1]]
     monkeypatch.setattr(t.h,'inventory',lambda ids,locs:[{'variant_id':int(v),'loc_id':loc,'qty_available':0} for v in ids.split(',') for loc in t.LOCATIONS])
     report=checked()
-    assert len(report['variants'])==40 and report['coverage']['omitted_variants']==20
+    assert len(report['variants'])==80 and report['coverage']['omitted_variants']==20
     assert report['coverage']['omitted_products']==1 and report['scan']['stop_reason']=='variant_limit'
     assert not report['complete'] and report['operation_status'] not in ('no_match','verified_zero')
 
@@ -140,11 +141,11 @@ def test_variant_titles_are_joined_from_one_source_parent(items):
 
 def test_early_stop_keeps_collection_membership_for_examined_products(items,monkeypatch):
     import collection_catalog
-    _,prepare=items;rows=prepare(12)
+    _,prepare=items;rows=prepare(14)
     group={'status':'resolved','collection':{'id':99,'title':'Nhóm fixture','handle':'nhom-fixture'},'products':copy.deepcopy(rows)}
     monkeypatch.setattr(collection_catalog,'resolve',lambda *a:copy.deepcopy(group))
     report=checked(collection='Nhóm fixture')
-    assert len(report['products'])==4 and report['coverage']['omitted_products']==8
+    assert len(report['products'])==12 and report['coverage']['omitted_products']==2
     assert set(report['collection_evidence']['product_ids'])=={r['product_id'] for r in report['products']}
     assert not report['complete']
 
