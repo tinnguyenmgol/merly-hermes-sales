@@ -136,7 +136,7 @@ def test_private_collection_is_not_used_as_hint(routed):
 
 
 def test_preference_finds_positive_beyond_old_candidate_window(routed,monkeypatch):
-    routed['source']['products']=[shoe(i) for i in range(100,130)]+[shoe(999)]
+    routed['source']['products']=[shoe(i) for i in range(100,150)]+[shoe(999)]
     routed['members']=[999]
     def inventory(ids,locations):
         return [{'variant_id':int(v),'loc_id':loc,'qty_available':1 if int(v)//1000==999 and i==0 else 0} for v in ids.split(',') for i,loc in enumerate(t.LOCATIONS)]
@@ -144,13 +144,14 @@ def test_preference_finds_positive_beyond_old_candidate_window(routed,monkeypatc
     monkeypatch.delenv('HARAVAN_ACCESS_TOKEN',raising=False)
     baseline=checked(limit=1)
     before=sum(path.startswith('products/') and len(path.split('/'))==2 for path,_,_ in routed['calls'])
-    assert before==24 and not any(r['known_available']>0 for r in baseline['variants'])
+    assert before==40 and not any(r['known_available']>0 for r in baseline['variants'])
     assert not baseline['complete']  # never report all-shop sold-out
     routed['calls'].clear();c.clear()
     monkeypatch.setenv('HARAVAN_ACCESS_TOKEN','synthetic-routing-fixture-not-a-real-key')
     preferred=checked(limit=1)
-    after=sum(path.startswith('products/') and len(path.split('/'))==2 for path,_,_ in routed['calls'])
-    assert after==1 and preferred['variants'][0]['product_id']==999
+    fetched=[path for path,_,_ in routed['calls'] if path.startswith('products/') and len(path.split('/'))==2]
+    # The collection member is checked first; broad listing then continues.
+    assert fetched[0]=='products/999' and preferred['variants'][0]['product_id']==999
     assert preferred['variants'][0]['known_available']>0 and not preferred['complete']
 
 @pytest.mark.parametrize('routing',[

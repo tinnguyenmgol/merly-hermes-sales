@@ -13,3 +13,8 @@
 .turn.typing span:nth-child(2){animation-delay:.15s}.turn.typing span:nth-child(3){animation-delay:.3s}
 @keyframes merly-dot{0%,80%,100%{opacity:.25}40%{opacity:.85}}
 @media (prefers-reduced-motion:reduce){.turn.typing span{animation:none;opacity:.5}}
+.filters{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 4px}
+.filters button{width:auto;margin:0;font-weight:500;line-height:1.2;font:inherit;font-size:13px;padding:6px 10px;border-radius:999px;border:1px solid #d9c7b8;background:#fff;color:#5b3a29;cursor:pointer;min-height:32px}
+.filters button[aria-pressed="true"]{background:#8b5a3c;border-color:#8b5a3c;color:#fff}
+.stock .more{font-weight:600;font:inherit;width:100%;margin-top:8px;padding:10px;border-radius:12px;border:1px dashed #b08b70;background:transparent;color:#5b3a29;cursor:pointer}
+.option[hidden]{display:none}

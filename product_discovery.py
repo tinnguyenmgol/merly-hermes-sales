@@ -4,7 +4,8 @@ import catalog_query
 from media_urls import picture,safe_image
 from datetime import datetime,timezone
 KEYS=('query','collection','model_code','size','color','heel_cm','category','occasion')
-MAX_PRODUCTS=catalog_query.MAX_SCAN_PRODUCTS;MAX_VARIANTS=40;BATCH=10;SECONDS=15
+MAX_PRODUCTS=catalog_query.MAX_SCAN_PRODUCTS;MAX_VARIANTS=80;BATCH=10;SECONDS=15
+LIST_TARGET=12;WIDEN_BELOW=3;HEEL_TOLERANCE=1;PARALLEL=4
 
 def criteria(data):
     from product_measurements import search_scope
@@ -28,14 +29,17 @@ def lookup(data,tools):
 
 def _lookup(data,tools,deadline):
     began=time.monotonic()
-    # Color checked EXACTLY against fresh variants, not merged by substring.
+    from catalog_facets import color_matches,family,style
     query={k:v for k,v in data.items() if k in ('query','collection','collection_hint','model_code','size','color','heel_cm','category','occasion')}
     query['limit']=min(data.get('limit',4),6)
-    target=min(data.get('limit',4),4)
+    # Broad requests list every verified in-stock product (up to LIST_TARGET),
+    # grouped on the page by style; no early stop after four.
+    target=LIST_TARGET
     found=tools.search_products(query,candidate_only=True,candidate_limit=MAX_PRODUCTS);source={'ready':True,'age_seconds':0} if found.get('catalog_fresh') else tools.catalog.status();meta=tools.enrichment()
     report={'schema':'merly-product-discovery-v1','operation_id':secrets.token_hex(16),'mode':'discovery','criteria':criteria(data),'complete':False,'products':[],'variants':[],'issues':[],
-      'coverage':{'catalog_matches':found.get('matched_products',0),'unknown_spec_products':found.get('unknown_spec_products',0),'omitted_products':max(0,found.get('matched_products',0)-len(found['products'])),'omitted_variants':0},
+      'coverage':{'catalog_matches':found.get('matched_products',0),'unknown_spec_products':found.get('unknown_spec_products',0),'omitted_products':0,'omitted_variants':0},
       'unverified_criteria':list(found.get('unverified_criteria',[])),'catalog_age_seconds':source.get('age_seconds'),'source_status':found['status'],'checked_at':datetime.now(timezone.utc).isoformat()}
+    if isinstance(data.get('color'),str):report['color_match']='family' if family(data['color']) else 'exact'
     if found.get('routing'):report['routing']=dict(found['routing'])
     if 'collection' in data:
         report['collection_status']=found.get('collection_status','source_unavailable')
@@ -62,59 +66,121 @@ def _lookup(data,tools,deadline):
                 report['issues'].append({'stage':'inventory'})
                 if str(exc) in BLOCKED:blocked=True;break
         pending=[]
-    for candidate in found['products']:
-        if time.monotonic()>=deadline or len(records)>=MAX_VARIANTS or blocked:break
-        item={'product_id':candidate['product_id'],'title':candidate.get('title','')[:300],'product_url':candidate.get('product_url'),'image_url':candidate.get('image_url'),'image_scope':'product','product_type':candidate.get('product_type'),'verified_specs':candidate.get('verified_specs',{}),'status':'unchecked'}
-        report['products'].append(item)
-        try:
-            product=tools.h.get('products/'+str(item['product_id']),{}).get('product')
-            if not isinstance(product,dict) or product.get('id')!=item['product_id'] or not tools.catalog.eligible(product):raise tools.h.HaravanError('product_identity_changed')
-            item.update(title=product.get('title','')[:300],product_url=tools.product_url(product),image_url=tools.image(product),product_type=product.get('product_type'))
-            specs,error=matching_specs(product,data,tools,meta);item['verified_specs']={k:specs[k] for k in ('heel_cm','category','occasion') if k in specs}
-            if error:
-                item['status']=error
-                if error=='metadata_unverified':report['unverified_criteria']=sorted(set(report['unverified_criteria'])|{k for k in ('heel_cm','category','occasion') if k in data and k not in specs})
-                continue
-            variants=tools.haravan_variants.all_variants(tools.h,product['id'],deadline)
-            selected=[];unclassified=False
-            for v in variants:
-                size=tools.variant_size(product,v);color=tools.variant_color(product,v)
-                if size is not None and size!=str(data['size']):continue
-                if data.get('color') and color is not None and tools.catalog.norm(color)!=tools.catalog.norm(data['color']):continue
-                absent=({'size'} if size is None else set())|({'color'} if data.get('color') and color is None else set())
-                if absent:
-                    unclassified=True;report['unverified_criteria']=sorted(set(report['unverified_criteria'])|absent);continue
-                vid=v.get('id')
-                if type(vid) is not int or not 1<=vid<10**16 or vid in seen:raise tools.h.HaravanError('invalid_variant_identity')
-                seen.add(vid)
-                selected.append({'product_id':product['id'],'variant_id':vid,'color':color,'size':size,'price_vnd':tools.variant_price(v),'available':None,'known_available':0,'inventory_complete':False,'locations':[{'name':name,'available':None} for name in tools.LOCATIONS.values()],'product_url':item['product_url'],**picture(product,v)})
-            item['status']='metadata_unverified' if unclassified else 'matched' if selected else 'no_matching_variants'
-            room=MAX_VARIANTS-len(records);records.extend(selected[:room]);pending.extend(selected[:room]);report['coverage']['omitted_variants']+=max(0,len(selected)-room)
-        except tools.h.HaravanError as exc:
-            if str(exc) in BLOCKED:blocked=True
-            item['status']='source_unavailable';report['issues'].append({'stage':'product','product_id':item['product_id']})
-        if not blocked:flush_inventory()
-        if len({r['product_id'] for r in records if r['known_available']>0})>=target:break
-    report['coverage']['omitted_products']=max(0,found.get('matched_products',0)-len(report['products']))
+    def fetch(pid):
+        if time.monotonic()>=deadline:raise tools.h.HaravanError('variant_lookup_budget_exceeded')
+        product=tools.h.get('products/'+str(pid),{}).get('product')
+        if not isinstance(product,dict) or product.get('id')!=pid or not tools.catalog.eligible(product):raise tools.h.HaravanError('product_identity_changed')
+        return product,tools.haravan_variants.all_variants(tools.h,product['id'],deadline)
+    def prefetch(pids):
+        """Fresh product+variants for a few products at once (same requests as
+        one by one, run side by side to keep a full listing inside the budget)."""
+        if len(pids)<=1:
+            out={}
+            for pid in pids:
+                try:out[pid]=fetch(pid)
+                except tools.h.HaravanError as exc:out[pid]=exc
+            return out
+        import contextvars
+        from concurrent.futures import ThreadPoolExecutor
+        def run(pid):
+            try:return pid,fetch(pid)
+            except tools.h.HaravanError as exc:return pid,exc
+        with ThreadPoolExecutor(max_workers=min(PARALLEL,len(pids))) as pool:
+            futures=[pool.submit(contextvars.copy_context().run,run,pid) for pid in pids]
+            return dict(f.result() for f in futures)
+    def positive_products():return len({r['product_id'] for r in records if r['known_available']>0})
+    def scan(candidates):
+        nonlocal blocked
+        examined=0;fetched={};chunk=1
+        for index,candidate in enumerate(candidates):
+            if time.monotonic()>=deadline or len(records)>=MAX_VARIANTS or blocked or len(report['products'])>=MAX_PRODUCTS:break
+            if candidate['product_id'] not in fetched:
+                # First product alone (a blocked source stops at one request),
+                # then small parallel groups.
+                fetched.update(prefetch([c['product_id'] for c in candidates[index:index+chunk]]));chunk=PARALLEL
+            examined+=1
+            item={'product_id':candidate['product_id'],'title':candidate.get('title','')[:300],'product_url':candidate.get('product_url'),'image_url':candidate.get('image_url'),'image_scope':'product','product_type':candidate.get('product_type'),'verified_specs':candidate.get('verified_specs',{}),'status':'unchecked'}
+            report['products'].append(item)
+            try:
+                source_row=fetched.pop(item['product_id'])
+                if isinstance(source_row,Exception):raise source_row
+                product,variants=source_row
+                item.update(title=product.get('title','')[:300],product_url=tools.product_url(product),image_url=tools.image(product),product_type=product.get('product_type'),style=style(product.get('title','')))
+                specs,error=matching_specs(product,dict(data,heel_cm=specs_heel(product,data,tools,meta)) if 'heel_cm' in data else data,tools,meta);item['verified_specs']={k:specs[k] for k in ('heel_cm','category','occasion') if k in specs}
+                if error:
+                    item['status']=error
+                    if error=='metadata_unverified':report['unverified_criteria']=sorted(set(report['unverified_criteria'])|{k for k in ('heel_cm','category','occasion') if k in data and k not in specs})
+                    continue
+                if 'heel_cm' in data and not heel_allowed(item['verified_specs'].get('heel_cm'),data['heel_cm'],report.get('heel_range')):
+                    item['status']='changed';continue
+                selected=[];unclassified=False
+                for v in variants:
+                    size=tools.variant_size(product,v);color=tools.variant_color(product,v)
+                    if size is not None and size!=str(data['size']):continue
+                    if data.get('color') and color is not None and not color_matches(data['color'],color):continue
+                    absent=({'size'} if size is None else set())|({'color'} if data.get('color') and color is None else set())
+                    if absent:
+                        unclassified=True;report['unverified_criteria']=sorted(set(report['unverified_criteria'])|absent);continue
+                    vid=v.get('id')
+                    if type(vid) is not int or not 1<=vid<10**16 or vid in seen:raise tools.h.HaravanError('invalid_variant_identity')
+                    seen.add(vid)
+                    selected.append({'product_id':product['id'],'variant_id':vid,'color':color,'size':size,'price_vnd':tools.variant_price(v),'available':None,'known_available':0,'inventory_complete':False,'locations':[{'name':name,'available':None} for name in tools.LOCATIONS.values()],'product_url':item['product_url'],**picture(product,v)})
+                item['status']='metadata_unverified' if unclassified else 'matched' if selected else 'no_matching_variants'
+                room=MAX_VARIANTS-len(records);records.extend(selected[:room]);pending.extend(selected[:room]);report['coverage']['omitted_variants']+=max(0,len(selected)-room)
+            except tools.h.HaravanError as exc:
+                if str(exc) in BLOCKED:blocked=True
+                item['status']='source_unavailable';report['issues'].append({'stage':'product','product_id':item['product_id']})
+            # Inventory in batches of ten variants, not one call per product.
+            # The first product is checked at once (a blocked source stops
+            # here); later ones in shared batches of ten.
+            if not blocked and (len(pending)>=BATCH or len(report['products'])==1 or positive_products()+len({r['product_id'] for r in pending})>=target):flush_inventory()
+            if positive_products()>=target:break
+        if not blocked and pending:flush_inventory()
+        return examined
+    scan(found['products'])
+    # Few exact-height results: widen the heel by 1cm each way (owner rule),
+    # marked on the report so cards and the AI say it plainly.
+    if 'heel_cm' in data and positive_products()<WIDEN_BELOW and not blocked and time.monotonic()<deadline-2 and report['coverage']['omitted_products']==0 and len(report['products'])>=found.get('matched_products',0):
+        wide=tools.search_products(query,candidate_only=True,candidate_limit=MAX_PRODUCTS,heel_tolerance=HEEL_TOLERANCE)
+        done={p['product_id'] for p in report['products']}
+        near=[c for c in wide.get('products',[]) if c['product_id'] not in done]
+        if near:
+            h=data['heel_cm'];report['heel_range']=[max(0,h-HEEL_TOLERANCE),min(15,h+HEEL_TOLERANCE)]
+            report['coverage']['catalog_matches']+=max(len(near),wide.get('matched_products',0)-found.get('matched_products',0))
+            scan(near)
+    report['coverage']['omitted_products']=max(0,report['coverage']['catalog_matches']-len(report['products']))
+    report['coverage']['catalog_matches']=len(report['products'])+report['coverage']['omitted_products']
     if report.get('collection_evidence'):
         report['collection_evidence']={**report['collection_evidence'],'product_ids':[p['product_id'] for p in report['products']]}
     report['variants']=records
     if type(report['catalog_age_seconds']) in (int,float) and math.isfinite(report['catalog_age_seconds']):
         report['catalog_age_seconds']+=max(0,time.monotonic()-began)
     positive=sum(r['known_available']>0 for r in records)
-    positive_products=len({r['product_id'] for r in records if r['known_available']>0})
+    count=positive_products()
     omitted=report['coverage']['omitted_products'] or report['coverage']['omitted_variants']
-    stop='source_blocked' if blocked else 'exhausted' if not omitted else 'time_limit' if time.monotonic()>=deadline else 'enough_positive' if positive_products>=target else 'variant_limit' if len(records)>=MAX_VARIANTS else 'product_limit'
-    report['scan']={'stop_reason':stop,'products_examined':len(report['products']),'variants_selected':len(records),'positive_variants':positive,'positive_products':positive_products,'target':target,'target_kind':'products'}
+    stop='source_blocked' if blocked else 'exhausted' if not omitted else 'time_limit' if time.monotonic()>=deadline else 'enough_positive' if count>=target else 'variant_limit' if len(records)>=MAX_VARIANTS else 'product_limit'
+    report['scan']={'stop_reason':stop,'products_examined':len(report['products']),'variants_selected':len(records),'positive_variants':positive,'positive_products':count,'target':target,'target_kind':'products'}
     age=report['catalog_age_seconds']
     report['complete']=bool(source.get('ready') and type(age) in (int,float) and 0<=age<=300 and not report['issues'] and not report['coverage']['unknown_spec_products'] and not report['coverage']['omitted_products'] and not report['coverage']['omitted_variants'] and all(p['status'] in ('matched','no_matching_variants','changed') for p in report['products']) and all(r['inventory_complete'] for r in records))
     report['checked_at']=datetime.now(timezone.utc).isoformat()
     return {'stock_report':report}
 
+def specs_heel(product,data,tools,meta):
+    """The product's own verified heel when it lies in the allowed window, so
+    matching_specs compares like with like; otherwise the requested value."""
+    value=catalog_query.specs(product,meta.get(str(product['id']),{}),data,tools.verified_product_specs).get('heel_cm')
+    return value if type(value) in (int,float) and abs(value-data['heel_cm'])<=HEEL_TOLERANCE else data['heel_cm']
+
+def heel_allowed(value,requested,window):
+    if type(value) not in (int,float):return False
+    if value==requested:return True
+    return isinstance(window,list) and len(window)==2 and window[0]<=value<=window[1]
+
 def validate(report,args,turn_started):
     import re
     from stock_report import InvalidReport,clean_variant,safe_url
     from merly_tools import catalog,LOCATIONS,enrichment
+    from catalog_facets import color_matches,style
     def bad(code):raise InvalidReport(code)
     from product_measurements import search_scope
     try:args=search_scope(args)
@@ -148,7 +214,7 @@ def validate(report,args,turn_started):
             if k=='heel_cm':
                 if type(v) not in (int,float) or not math.isfinite(v) or not 0<=v<=15:bad('invalid_specs')
             elif k not in ('category','occasion') or not isinstance(v,str) or not 1<=len(v)<=60:bad('invalid_specs')
-        parent={'product_id':p['product_id'],'title':p['title'],'product_url':safe_url(p.get('product_url')),'image_url':safe_image(p.get('image_url')),'image_scope':'product','product_type':p.get('product_type') if isinstance(p.get('product_type'),str) and len(p['product_type'])<=255 else None,'verified_specs':dict(specs),'status':p['status']}
+        parent={'style':style(p['title']),'product_id':p['product_id'],'title':p['title'],'product_url':safe_url(p.get('product_url')),'image_url':safe_image(p.get('image_url')),'image_scope':'product','product_type':p.get('product_type') if isinstance(p.get('product_type'),str) and len(p['product_type'])<=255 else None,'verified_specs':dict(specs),'status':p['status']}
         parents[p['product_id']]=parent;clean_products.append(parent)
     collection_info={}
     if 'collection' in args:
@@ -172,6 +238,10 @@ def validate(report,args,turn_started):
             if not isinstance(ids,list) or any(type(i) is not int for i in ids) or len(set(ids))!=len(ids) or set(ids)!=set(parents):bad('invalid_collection_membership')
             collection_info['collection_evidence']={k:proof[k] for k in ('id','title','handle','product_ids')}
         elif products or rows or report['complete']:bad('false_complete')
+    window=report.get('heel_range')
+    if window is not None:
+        h=args.get('heel_cm')
+        if type(h) not in (int,float) or window!=[max(0,h-HEEL_TOLERANCE),min(15,h+HEEL_TOLERANCE)]:bad('invalid_heel_range')
     clean=[];seen=set()
     for row in rows:
         item=clean_variant(row,args['size']);parent=parents.get(item['product_id'])
@@ -179,24 +249,28 @@ def validate(report,args,turn_started):
         seen.add(item['variant_id'])
         if {loc['name'] for loc in item['locations']}!=set(LOCATIONS.values()):bad('invalid_locations')
         if item['product_url']!=parent['product_url']:bad('invalid_product_link')
-        if args.get('color') and catalog.norm(item.get('color'))!=catalog.norm(args['color']):bad('wrong_color_scope')
+        if args.get('color') and not color_matches(args['color'],item.get('color')):bad('wrong_color_scope')
         for k in ('heel_cm','category','occasion'):
             if k not in args:continue
             value=parent['verified_specs'].get(k)
-            if value is None or (value!=args[k] if k=='heel_cm' else catalog.norm(value)!=catalog.norm(args[k])):bad('wrong_scope')
+            if value is None or (not heel_allowed(value,args[k],window) if k=='heel_cm' else catalog.norm(value)!=catalog.norm(args[k])):bad('wrong_scope')
         if 'query' in args and not catalog_query.name_matches(parent,args['query']):bad('wrong_scope')
         if 'category' in args and not catalog_query.category_evidence(parent,args['category'],enrichment().get(str(parent['product_id']),{})):bad('wrong_scope')
-        item['title']=parent['title'];item['product_type']=parent.get('product_type');clean.append(item)
+        item['title']=parent['title'];item['product_type']=parent.get('product_type');item['style']=dict(parent['style'])
+        if type(parent['verified_specs'].get('heel_cm')) in (int,float):item['heel_cm']=parent['verified_specs']['heel_cm']
+        clean.append(item)
     source=report.get('source_status');age=report.get('catalog_age_seconds')
     if source not in ('ok','partial_metadata','catalog_loading'):bad('invalid_source_status')
     if report['complete'] and (source=='catalog_loading' or type(age) not in (int,float) or not 0<=age<=300 or any(cov[k] for k in ('unknown_spec_products','omitted_products','omitted_variants')) or any(p['status'] not in ('matched','changed','no_matching_variants') for p in clean_products) or not all(r['inventory_complete'] for r in clean) or report.get('issues')):bad('false_complete')
     result={'mode':'discovery','criteria':criteria(args),'complete':report['complete'],'products':clean_products,'variants':clean,'coverage':dict(cov),'checked_at':report['checked_at'],'source_status':source}
+    if window is not None:result['heel_range']=list(window)
+    if report.get('color_match') in ('family','exact') and args.get('color'):result['color_match']=report['color_match']
     scan=report.get('scan')
     if scan is not None:
         if not isinstance(scan,dict) or scan.get('stop_reason') not in ('exhausted','source_blocked','time_limit','enough_positive','variant_limit','product_limit'):bad('invalid_scan')
         for field,value in (('products_examined',len(products)),('variants_selected',len(rows)),('positive_variants',sum(r['known_available']>0 for r in clean))):
             if type(scan.get(field)) is not int or scan[field]!=value:bad('invalid_scan')
-        if type(scan.get('target')) is not int or not 1<=scan['target']<=4:bad('invalid_scan')
+        if type(scan.get('target')) is not int or not 1<=scan['target']<=LIST_TARGET:bad('invalid_scan')
         if report['complete'] and scan['stop_reason']!='exhausted':bad('invalid_scan')
         if scan['stop_reason']=='enough_positive' and scan['positive_variants']<scan['target']:bad('invalid_scan')
         if scan['stop_reason']=='exhausted' and cov['omitted_products']:bad('invalid_scan')
@@ -245,7 +319,13 @@ def summary(report):
         return 'Merly có vài nhóm gần với tên chị hỏi: '+names+'. Chị muốn xem nhóm nào ạ?'
     if state in ('available','partial_available'):
         n=len({r['product_id'] for r in report['variants'] if r['available'] is True})
-        return 'Em tìm được '+str(n)+' mẫu còn hàng đúng yêu cầu của chị, chị xem ở thẻ bên dưới nhé.'+(' Em chưa kiểm tra hết kho nên có thể còn mẫu khác ạ.' if not report['complete'] else ' Chị ưng mẫu nào em tư vấn thêm cho chị ạ.')
+        notes=[]
+        window=report.get('heel_range')
+        if isinstance(window,list) and len(window)==2:notes.append('gót đúng '+f"{report['criteria'].get('heel_cm'):g}"+'cm còn ít mẫu nên em gửi thêm các mẫu gót '+f'{window[0]:g}–{window[1]:g}'+'cm')
+        if report.get('color_match')=='family' and report['criteria'].get('color'):notes.append('màu '+report['criteria']['color']+' em gửi cả các tông gần')
+        extra=(' ('+'; '.join(notes)+')') if notes else ''
+        filters=' Chị bấm các nút lọc phía trên thẻ để xem theo kiểu dáng ạ.' if n>4 else ''
+        return 'Em tìm được '+str(n)+' mẫu còn hàng đúng yêu cầu của chị'+extra+', chị xem ở thẻ bên dưới nhé.'+filters+(' Em chưa kiểm tra hết kho nên có thể còn mẫu khác ạ.' if not report['complete'] else ' Chị ưng mẫu nào em tư vấn thêm cho chị ạ.')
     if state=='catalog_loading':return 'Hệ thống đang cập nhật danh mục nên em chưa tìm mẫu được ngay ạ. '+RETRY
     if state=='metadata_missing':
         labels={'collection':'nhóm sản phẩm','heel_cm':'chiều cao gót','category':'kiểu giày','occasion':'dịp sử dụng','size':'size','color':'màu'}
