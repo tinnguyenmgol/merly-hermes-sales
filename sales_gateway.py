@@ -3,7 +3,7 @@ import hmac,json,os,time,secrets,logging,re,sqlite3
 from pathlib import Path
 import hermes_client,state
 import explicit_stock,fast_limits,dialogue
-import public_chat,customer_listing,learning_events,insights
+import public_chat,customer_listing,learning_events,insights,quick_replies
 LOGGER=logging.getLogger('merly.gateway')
 LOGGER.setLevel(logging.INFO)
 if not LOGGER.hasHandlers():LOGGER.addHandler(logging.StreamHandler())
@@ -111,6 +111,11 @@ def application(env,start):
                 advisable=fast and bool(customer_listing.positive_rows(answer.get('stock_options')))
                 dialogue.record(sid,message,answer,advisable=advisable)
                 if fast:answer['advice_available']=advisable
+                # Buttons under the reply: the AI's own choices, else simple rules.
+                if not advise:
+                    options=quick_replies.clean(answer.get('suggestions'),9) or quick_replies.for_answer({**answer,'stock_options':original.get('stock_options')})
+                    if options:answer['suggestions']=options
+                    else:answer.pop('suggestions',None)
                 insights.record(sid,message,original,answer,trace,channel=channel,elapsed_ms=elapsed())
                 answer['diagnostic_id']=diagnostic_id
                 learning_events.emit(diagnostic_id,answer,trace)
@@ -144,7 +149,7 @@ def application(env,start):
                 state.save(sid,reply['conversation_id'])
                 body={'reply':reply['reply'],'engine':'hermes','source_links':reply.get('source_links',[]),'needs_clarification':reply.get('needs_clarification') is True,'lookup_incomplete':reply.get('lookup_incomplete') is True,'answer_mode':reply.get('answer_mode','native')}
                 # Advice follows cards already on screen: text only, no repeat cards.
-                for key in () if advise else ('stock_options','products','quotes'):
+                for key in () if advise else ('stock_options','products','quotes','suggestions'):
                     if key in reply:body[key]=reply[key]
                 if advise:body.update(lookup_incomplete=False,needs_clarification=False,advice=True)
                 for key in ('knowledge_revision','approved_policy_topics'):

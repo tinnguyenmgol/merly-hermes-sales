@@ -29,7 +29,7 @@ def test_no_empty_panels_and_no_unverified_links():
     assert out['source_links']==['https://merlyshoes.com/'] and out['listing']['shown']==0
 
 def test_wrong_color_quote_hidden_even_when_positive():
-    out=v.project({'reply':'fixture','stock_options':report([],criteria={'size':42,'color':'Trắng'}),'quotes':[row(2,5,'Kem Sữa'),row(3,1,'Trắng')]})
+    out=v.project({'reply':'fixture','stock_options':report([],criteria={'size':42,'color':'Trắng'}),'quotes':[row(2,5,'Hồng Phấn'),row(3,1,'Trắng')]})
     assert [r['variant_id'] for r in out['quotes']]==[3]
 
 def test_positive_partial_inventory_can_be_shown():
@@ -55,9 +55,10 @@ def test_public_history_only_contains_displayed_positive_skus(configured,monkeyp
     out=call('Tìm mẫu phù hợp')
     cookie=out['headers']['Set-Cookie'].split(';')[0];_,sid=state.identity(cookie)
     replay=dialogue.history(sid)[1]['content']
-    assert '"variant_id":1' in replay and '"variant_id":5' not in replay
+    # Broad discovery lists up to twelve products; history keeps only those shown.
+    assert '"variant_id":1,' in replay and '"variant_id":12,' in replay and '"variant_id":13,' not in replay
     assert '"verified_positive_skus":20' in replay
-    assert out['body']['listing']['shown']==4 and out['body']['listing']['verified_positive_skus']==20
+    assert out['body']['listing']['shown']==12 and out['body']['listing']['verified_positive_skus']==20
 
 def test_only_operational_fallbacks_are_shortened_not_native_speech():
     answer={'reply':'CUSTOM_NATIVE_QUESTION','stock_options':report([row(1)])}

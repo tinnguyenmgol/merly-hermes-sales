@@ -70,16 +70,18 @@ def test_changed_live_heel_not_presented_as_matching(setup,monkeypatch):
     r=checked();assert not r['variants'] and r['products'][0]['status']=='changed'
     assert setup['calls']==[]
 
-def test_cream_and_white_cream_not_merged(setup):
+def test_specific_color_exact_broad_color_includes_near_shades(setup):
+    # Owner rule: a broadly named color includes near shades; a specific name stays exact.
     setup['products'][0]['variants'][0]['option1']='Trắng Kem'
     setup['products'][0]['variants'][1]['option1']='Kem'
-    r=checked(color='Kem');assert [v['variant_id'] for v in r['variants']]==[100002]
+    r=checked(color='Trắng Kem');assert [v['variant_id'] for v in r['variants']]==[100001]
+    r=checked(color='Kem');assert [v['variant_id'] for v in r['variants']]==[100001,100002] and r['color_match']=='family'
 
 def test_after_12th_variant_checked_but_bounded_coverage_explicit(setup):
-    p=product(100,60);p['title']='Giày cao gót 10cm'
+    p=product(100,100);p['title']='Giày cao gót 10cm'
     for v in p['variants']:v.update(option1='Đen',option2='42')
     setup['products']=[p]
-    r=checked();assert len(r['variants'])==40 and r['coverage']['omitted_variants']==20 and not r['complete']
+    r=checked();assert len(r['variants'])==d.MAX_VARIANTS==80 and r['coverage']['omitted_variants']==20 and not r['complete']
     assert r['variants'][13]['available'] is True
 
 @pytest.mark.parametrize('mutate',[

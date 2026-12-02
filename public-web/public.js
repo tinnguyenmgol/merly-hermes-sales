@@ -64,6 +64,17 @@
     catch(_){typing.remove();}
     finally{clearTimeout(timer);$('status').textContent='';}
   }
+  // Buttons under a bot reply; a tap sends the label as the customer's message.
+  function quickReplies(options){
+    for(const old of document.querySelectorAll('.quick'))old.remove();
+    if(!Array.isArray(options))return;
+    const list=options.filter(o=>typeof o==='string'&&o.length>=1&&o.length<=40).slice(0,9);if(!list.length)return;
+    const sizes=list.every(o=>/^Size (3[5-9]|4[0-3])$/.test(o));
+    const box=document.createElement('div');box.className='quick'+(sizes?' sizes':'');box.setAttribute('role','group');box.setAttribute('aria-label',sizes?'Chọn size':'Gợi ý trả lời');
+    for(const o of list){const b=document.createElement('button');b.type='button';b.textContent=sizes?o.slice(5):o;
+      b.addEventListener('click',()=>{if(busy||!csrf)return;event('quick_reply');box.remove();$('message').value=o;controls();$('chat').requestSubmit();});box.append(b);}
+    $('conversation').append(box);if(box.scrollIntoView)box.scrollIntoView({block:'nearest',behavior:'smooth'});
+  }
   function controls() { $('send').disabled = busy || !csrf || !$('message').value.trim(); }
   function turn(kind,text,links=[]) { const node=document.createElement('div');node.className='turn '+kind;if(kind==='assistant'&&window.MerlyLinks)window.MerlyLinks.append(node,text,links);else node.textContent=text;$('conversation').append(node); }
   function stock(report) {
@@ -74,7 +85,7 @@
     const rows=report.variants.filter(positive).slice(0,cardsLeft);if(!rows.length)return;cardsLeft-=rows.length;
     const panel=document.createElement('section');panel.className='stock';
     const criteria=report.criteria||{};
-    const title=document.createElement('strong');title.textContent=discovery?'Kết quả theo yêu cầu · size '+criteria.size+ (criteria.heel_cm!==undefined?' · gót '+criteria.heel_cm+'cm':'')+(criteria.color?' · '+criteria.color:''):(report.model_code?'Mẫu '+report.model_code:'Lượt tra sản phẩm')+(report.size?' · size '+report.size:'');panel.append(title);
+    const title=document.createElement('strong');title.textContent=discovery?'Kết quả theo yêu cầu · size '+criteria.size+ (criteria.heel_cm!==undefined?' · gót '+(Array.isArray(report.heel_range)?report.heel_range[0]+'–'+report.heel_range[1]:criteria.heel_cm)+'cm':'')+(criteria.color?' · '+criteria.color+(report.color_match==='family'?' (cả tông gần)':''):''):(report.model_code?'Mẫu '+report.model_code:'Lượt tra sản phẩm')+(report.size?' · size '+report.size:'');panel.append(title);
     if(!report.complete){const notice=document.createElement('p');notice.className='notice';notice.textContent=report.mode==='unverified'?'Em chưa kiểm tra được tồn kho cho lựa chọn này.':'Em mới kiểm tra được một phần kho, có thể còn lựa chọn khác.';panel.append(notice);}
     for (const row of rows) {
       const card=document.createElement('div');card.className='option';
@@ -85,9 +96,30 @@
       for(const loc of row.locations||[])if(loc.available>0){const p=document.createElement('p');p.textContent=loc.name+': '+loc.available+' đôi';card.append(p);}
       cartButton(card,row);
       if(typeof row.product_url==='string' && /^https:\/\/merlyshoes\.com\/products\/[A-Za-z0-9_-]+$/.test(row.product_url)){const link=document.createElement('a');link.textContent='Xem và đặt hàng';link.href=row.product_url;link.target='_blank';link.rel='noopener noreferrer';card.append(link);}
+      card.dataset.toe=row.style&&typeof row.style.toe==='string'?row.style.toe:'';
+      card.dataset.heel=row.style&&typeof row.style.heel==='string'?row.style.heel:'';
+      card.dataset.exact=discovery&&Array.isArray(report.heel_range)&&row.heel_cm!==criteria.heel_cm?'0':'1';
       panel.append(card);
     }
+    if(discovery&&rows.length>4)filters(panel,report);
     $('conversation').append(panel);
+  }
+  // Broad result: filter chips built from labels the server read off product
+  // titles (toe, heel type) and the heel window, plus "Xem thêm".
+  function filters(panel,report){
+    const cards=[...panel.querySelectorAll('.option')],SHOW=4;
+    const groups=[];
+    const add=(label,test)=>{const n=cards.filter(test).length;if(n&&n<cards.length)groups.push([label,test,n]);};
+    if(Array.isArray(report.heel_range)){const h=report.criteria.heel_cm;add('Gót đúng '+h+'cm',c=>c.dataset.exact==='1');add('Gót '+report.heel_range[0]+'–'+report.heel_range[1]+'cm',c=>c.dataset.exact==='0');}
+    for(const key of ['toe','heel'])for(const label of [...new Set(cards.map(c=>c.dataset[key]).filter(Boolean))])add(label,c=>c.dataset[key]===label);
+    const more=document.createElement('button');more.type='button';more.className='more';
+    const bar=document.createElement('div');bar.className='filters';bar.setAttribute('role','group');bar.setAttribute('aria-label','Lọc mẫu');
+    const all=[['Tất cả',()=>true,cards.length],...groups];
+    const show=(test,limit)=>{let shown=0;for(const c of cards){const ok=test(c)&&shown<limit;c.hidden=!ok;if(ok)shown++;}const rest=cards.filter(test).length-shown;more.hidden=rest<=0;more.textContent='Xem thêm '+rest+' mẫu';};
+    for(const [label,test,n] of all){const b=document.createElement('button');b.type='button';b.textContent=label+' ('+n+')';b.setAttribute('aria-pressed',label==='Tất cả'?'true':'false');
+      b.addEventListener('click',()=>{for(const x of bar.children)x.setAttribute('aria-pressed','false');b.setAttribute('aria-pressed','true');event('filter');show(test,label==='Tất cả'?SHOW:cards.length);});bar.append(b);}
+    more.addEventListener('click',()=>{show(()=>true,cards.length);});
+    panel.querySelector('strong').after(bar);panel.append(more);show(()=>true,SHOW);
   }
   function failure(d,status) {
     d=d&&typeof d==='object'&&!Array.isArray(d)?d:{};
@@ -132,9 +164,9 @@
   $('chat').addEventListener('submit',async e=>{
     e.preventDefault();if(busy||composing||!csrf||!$('message').value.trim())return;
     const message=$('message').value;if(!message.trim()||message.length>1000)return;const fast=nextFast;nextFast=false;let followUp=false;
-    turn('user',message);$('message').value='';busy=true;controls();$('status').textContent='Merly đang trả lời, chị đợi em chút nhé…';
+    for(const old of document.querySelectorAll('.quick,.welcome .sizes'))old.remove();turn('user',message);$('message').value='';busy=true;controls();$('status').textContent='Merly đang trả lời, chị đợi em chút nhé…';
     const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),70000);
-    try {const r=await fetch('/api/public/chat',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-Merly-CSRF':csrf},body:JSON.stringify(fast?{message,fast:true}:{message}),signal:abort.signal});let d;try{d=await r.json();}catch(_){throw publicError('Em đang gặp trục trặc nên chưa trả lời được ạ. Chị thử lại sau ít phút nhé.');}if(!r.ok)throw publicError(failure(d,r.status));if(!d||typeof d.reply!=='string'||!d.reply.trim())throw publicError('Em đang gặp trục trặc nên chưa trả lời được ạ. Chị thử lại sau ít phút nhé.');turn('assistant',d.reply,window.MerlyLinks?window.MerlyLinks.sources(d):[]);if(!d.needs_clarification&&(d.lookup_incomplete||d.answer_mode==='protocol_guard')&&typeof d.diagnostic_id==='string'&&/^[a-f0-9]{16}$/.test(d.diagnostic_id)){const note=document.createElement('small');note.className='diagnostic';note.textContent='Mã hỗ trợ: '+d.diagnostic_id;$('conversation').lastElementChild.append(document.createElement('br'),note);}cardsLeft=4;if(window.MerlyMedia)window.MerlyMedia.reset();stock(d.stock_options);products(d.products);quotes(d.quotes);if(d.listing?.has_more){const more=document.createElement('small');more.textContent='Em đang gửi '+d.listing.shown+' trong '+d.listing.verified_positive_skus+' lựa chọn còn hàng. Chị muốn xem thêm thì nhắn em nhé.';$('conversation').append(more);}$('status').textContent=d.needs_clarification?'Merly đang chờ chị trả lời.':d.lookup_incomplete?'Lượt tra chưa xong; chị không cần nhập lại yêu cầu.':'';followUp=fast&&d.advice_available===true;}
+    try {const r=await fetch('/api/public/chat',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-Merly-CSRF':csrf},body:JSON.stringify(fast?{message,fast:true}:{message}),signal:abort.signal});let d;try{d=await r.json();}catch(_){throw publicError('Em đang gặp trục trặc nên chưa trả lời được ạ. Chị thử lại sau ít phút nhé.');}if(!r.ok)throw publicError(failure(d,r.status));if(!d||typeof d.reply!=='string'||!d.reply.trim())throw publicError('Em đang gặp trục trặc nên chưa trả lời được ạ. Chị thử lại sau ít phút nhé.');turn('assistant',d.reply,window.MerlyLinks?window.MerlyLinks.sources(d):[]);if(!d.needs_clarification&&(d.lookup_incomplete||d.answer_mode==='protocol_guard')&&typeof d.diagnostic_id==='string'&&/^[a-f0-9]{16}$/.test(d.diagnostic_id)){const note=document.createElement('small');note.className='diagnostic';note.textContent='Mã hỗ trợ: '+d.diagnostic_id;$('conversation').lastElementChild.append(document.createElement('br'),note);}cardsLeft=Number.isSafeInteger(d.listing?.limit)&&d.listing.limit>=1&&d.listing.limit<=12?d.listing.limit:4;if(window.MerlyMedia)window.MerlyMedia.reset();stock(d.stock_options);products(d.products);quotes(d.quotes);if(d.listing?.has_more_products){const more=document.createElement('small');more.textContent='Em đang gửi '+d.listing.shown_products+' trong '+d.listing.verified_positive_products+' mẫu còn hàng. Chị muốn xem thêm thì nhắn em nhé.';$('conversation').append(more);}$('status').textContent=d.needs_clarification?'Merly đang chờ chị trả lời.':d.lookup_incomplete?'Lượt tra chưa xong; chị không cần nhập lại yêu cầu.':'';followUp=fast&&d.advice_available===true;if(!followUp)quickReplies(d.suggestions);}
     catch(err){$('status').textContent=err.name==='AbortError'?'Em trả lời hơi lâu nên bị ngắt giữa chừng ạ. Chị đợi một chút rồi gửi lại giúp em nhé.':err.safeForPublic?err.message:'Chưa gửi được tin nhắn, chị kiểm tra kết nối mạng rồi thử lại giúp em nhé.';}
     finally{clearTimeout(timer);if(followUp)await advise();busy=false;controls();}
   });

@@ -1,3 +1,4 @@
+import re
 """Read-only bounded live inventory sweep for a model/size; no LLM selection."""
 import time
 from media_urls import picture
@@ -21,7 +22,8 @@ def lookup(data,tools):
         report['status']='catalog_loading';return {'stock_report':report}
     candidates=[p for p in rows if tools.catalog.eligible(p) and tools.matches_model(p,code)]
     coverage=report['coverage'];coverage['candidate_products']=len(candidates);coverage['unverified_products']=len(candidates)
-    records=[];seen=set();deadline=time.monotonic()+15
+    if not candidates:report['related_models']=related_models(rows,code,size,tools)
+    records=[];seen=set();offered=set();deadline=time.monotonic()+15
     for candidate in candidates[:MAX_PRODUCTS]:
         if time.monotonic()>=deadline:break
         try:
@@ -33,6 +35,7 @@ def lookup(data,tools):
                 variant_size=tools.variant_size(product,variant)
                 if variant_size is None:
                     coverage['unclassified_variants']+=1;metadata_issue=True;continue
+                if variant_size.isdigit() and 35<=int(variant_size)<=43:offered.add(int(variant_size))
                 if variant_size!=str(size):continue
                 color=tools.variant_color(product,variant)
                 if data.get('color') and color is None:
@@ -64,6 +67,30 @@ def lookup(data,tools):
             report['issues'].append(issue(exc,'inventory'));continue
     age=status.get('age_seconds');fresh=status.get('ready') is True and type(age) in (int,float) and 0<=age<=300
     report['variants']=records
+    # Sizes this model is sold in (any stock), so a size it never had gets a
+    # useful answer ("mẫu này có size 35–42") instead of a dead end.
+    if candidates:report['model_sizes']=sorted(offered)
     report['complete']=bool(candidates) and fresh and not report['issues'] and not coverage['unverified_products'] and not coverage['omitted_variants'] and coverage['variants_checked']==len(records)
     report['status']='ok' if report['complete'] else 'partial_inventory'
     return {'stock_report':report}
+
+def related_models(rows,code,size,tools,limit=5):
+    """When a typed code matches nothing (e.g. "1597-10P"), list catalog models
+    sharing its number ("1597", "1597-1p") with the sizes they are sold in, so
+    the reply can point somewhere instead of stopping. Catalog only, no stock."""
+    base=re.match(r'\s*(\d{3,5})',str(code))
+    if not base:return []
+    pattern=re.compile(r'(?<![0-9a-z])('+base.group(1)+r'(?:-[0-9a-z]{1,4})?)(?![0-9a-z])')
+    out=[];seen=set()
+    for p in rows:
+        if not isinstance(p,dict) or not tools.catalog.eligible(p):continue
+        text=tools.catalog.norm(p.get('title',''))+' '+tools.catalog.norm(p.get('handle',''))
+        found=pattern.search(text)
+        if not found:continue
+        model=found.group(1)
+        if model in seen:continue
+        seen.add(model)
+        sizes=sorted({int(s) for v in p.get('variants') or [] for s in [tools.variant_size(p,v)] if isinstance(s,str) and s.isdigit() and 35<=int(s)<=43})
+        out.append({'model_code':model,'title':str(p.get('title',''))[:120],'sizes':sizes,'has_requested_size':size in sizes})
+        if len(out)>=limit:break
+    return out

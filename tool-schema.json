@@ -27,7 +27,7 @@
     "/tools/search_products": {
       "post": {
         "operationId": "search_products",
-        "summary": "Find verified-positive customer choices using fresh stock. REQUIRED: size explicitly confirmed by customer. If size is unknown, ask the customer BEFORE calling; never invent size or repeat missing-size calls. Catalog-only browsing is unavailable.",
+        "summary": "Find verified-positive customer choices using fresh stock. REQUIRED: size the customer gave, or the size_guide reference size for a foot length the customer gave. If neither is known, ask the customer BEFORE calling; never invent size or repeat missing-size calls. Catalog-only browsing is unavailable.",
         "requestBody": {
           "required": true,
           "content": {
@@ -44,13 +44,13 @@
                   },
                   "color": {
                     "type": "string",
-                    "description": "Customer selected color.",
+                    "description": "Customer selected color, as said. A broad color word (\"đỏ\") also returns near shades (đỏ đô, mận); a specific shade stays exact.",
                     "minLength": 1,
                     "maxLength": 40
                   },
                   "size": {
                     "type": "integer",
-                    "description": "Shoe size explicitly selected, NOT inferred as confirmed.",
+                    "description": "Shoe size the customer said, or the reference size from size_guide for a foot length the customer gave (say it is a reference size). Never a guess.",
                     "minimum": 35,
                     "maximum": 43
                   },
@@ -68,7 +68,7 @@
                   },
                   "limit": {
                     "type": "integer",
-                    "description": "Max product cards.",
+                    "description": "Legacy; broad searches list every verified in-stock product (up to 12 cards with style filters).",
                     "minimum": 1,
                     "maximum": 6
                   },
@@ -197,7 +197,7 @@
                 "properties": {
                   "size": {
                     "type": "integer",
-                    "description": "Shoe size explicitly selected, NOT inferred as confirmed.",
+                    "description": "Shoe size the customer said, or the reference size from size_guide for a foot length the customer gave (say it is a reference size). Never a guess.",
                     "minimum": 35,
                     "maximum": 43
                   },
