@@ -156,9 +156,30 @@ def test_incomplete_lookup_reasons_recorded_and_reported(configured,monkeypatch)
     monkeypatch.setattr(client,'chat',lambda *a:{'reply':'ok','conversation_id':'resp_1','stock_options':report})
     call('mã 1632 size 40 còn màu gì')
     s=rows('SELECT issues,catalog_age FROM searches')[0]
-    assert json.loads(s['issues'])==['haravan_unavailable'] and s['catalog_age']==412.0
+    assert json.loads(s['issues'])==['haravan_unavailable','catalog_stale'] and s['catalog_age']==412.0
     d=get('/api/admin/insights')['body']
     assert dict(d['incomplete_reasons'])=={'không kết nối được Haravan':1,'danh mục quá 5 phút chưa làm mới':1}
+
+def test_coverage_reasons_replace_unknown(configured,monkeypatch):
+    stock={'mode':'all_options','model_code':'1629','size':41,'complete':False,'operation_status':'partial','catalog_age_seconds':30.0,'issues':[],
+           'coverage':{'candidate_products':3,'unverified_products':1,'omitted_variants':0,'unclassified_variants':0},
+           'variants':[{'product_id':1,'variant_id':2,'known_available':0,'inventory_complete':False}]}
+    found={'mode':'discovery','criteria':{'size':42},'complete':False,'operation_status':'partial_available','issues':[],
+           'coverage':{'catalog_matches':9,'unknown_spec_products':0,'omitted_products':4,'omitted_variants':0},'scan':{'stop_reason':'enough_positive'},
+           'variants':[{'product_id':5,'variant_id':6,'known_available':2,'inventory_complete':True}]}
+    plain={'mode':'all_options','model_code':'1700','size':41,'complete':False,'operation_status':'partial','issues':[],'variants':[]}
+    assert json.loads(insights.searches(stock)[0]['issues'])==['products_unchecked','inventory_incomplete']
+    assert json.loads(insights.searches(found)[0]['issues'])==['scan_enough_positive','products_omitted']
+    assert json.loads(insights.searches(plain)[0]['issues'])==['incomplete_unspecified']
+    assert insights.searches({**found,'complete':True})[0]['issues']=='[]'
+    monkeypatch.setattr(client,'chat',lambda *a:{'reply':'ok','conversation_id':'resp_1','stock_options':stock})
+    call('mã 1629 size 41')
+    reasons=dict(get('/api/admin/insights')['body']['incomplete_reasons'])
+    assert reasons=={'hết 15 giây trước khi xem hết sản phẩm':1,'chưa đủ tồn kho từng cửa hàng':1} and 'unknown' not in reasons
+
+def test_failed_outcome_label_is_vietnamese():
+    import insights_report
+    assert insights_report.OUTCOME['failed']=='lỗi tra kho'
 
 def test_old_store_gains_new_columns(configured):
     import sqlite3 as sq

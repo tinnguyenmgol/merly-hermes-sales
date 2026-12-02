@@ -90,7 +90,7 @@ def test_notice_instead_of_checkbox(public):
     assert 'lưu tối đa 30 ngày' in html and 'dữ liệu nhạy cảm' in html
     assert html.index('id="privacy-notice"')>html.index('id="send"')
     js=req('/public.js')['raw'].decode()
-    assert 'JSON.stringify({message})' in js and 'consent:true' not in js
+    assert 'JSON.stringify(fast?{message,fast:true}:{message})' in js and 'consent:true' not in js
 
 def test_old_already_checked_tabs_still_work(public,monkeypatch):
     monkeypatch.setattr(c,'probe_stock',lambda scope:{'reply':'fixture','model_called':False})
@@ -109,3 +109,16 @@ def test_official_logo_and_explicit_product_cdn_csp(public):
     assert b'/merly-logo.png' in html['raw']
     js=req('/embed.js')['raw']
     assert b'/merly-logo.png' in js and b'.tip{' not in js
+
+def test_public_size_chip_then_advice(public,monkeypatch):
+    row={'product_id':7,'variant_id':71,'color':'Đen','size':'38','available':True,'known_available':2,'inventory_complete':True,'locations':[],'product_url':'https://merlyshoes.com/products/giay-1676'}
+    monkeypatch.setattr(c,'probe_stock',lambda s:{'reply':'ok','model_called':False,'stock_options':{'mode':'all_options','complete':True,'operation_status':'complete','issues':[],'variants':[row]}})
+    advised=[]
+    monkeypatch.setattr(c,'chat',lambda m,u,cid,advise=False:advised.append(advise) or {'reply':'Chị bấm "Thêm vào giỏ" nhé.','conversation_id':'resp_p'})
+    cookie,token=session()
+    r=req('/api/public/chat','POST',cookie,token,data={'message':'mã 1676 size 38 còn màu gì','fast':True})
+    assert r['status'].startswith('200') and json.loads(r['raw'])['advice_available'] is True and advised==[]
+    r=req('/api/public/chat','POST',cookie,token,data={'advise':True})
+    assert r['status'].startswith('200') and json.loads(r['raw'])['advice'] is True and advised==[True]
+    assert req('/api/public/chat','POST',cookie,token,data={'advise':False})['status'].startswith('400')
+    assert req('/api/public/chat','POST',cookie,token,data={'message':'x','fast':'yes'})['status'].startswith('400')

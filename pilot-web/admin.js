@@ -26,7 +26,8 @@
     const items = [
       [d.turns, 'lượt khách nhắn'], [d.visitors, 'khách (phiên chat)'],
       [pct(d.answered, d.turns), 'trả lời được'], [d.failed + d.limited, 'lượt không trả lời được'],
-      [d.product_search_turns, 'lượt tìm/tra hàng'], [d.median_seconds == null ? '—' : d.median_seconds + 's', 'thời gian trả lời (trung vị)']
+      [d.product_search_turns, 'lượt tìm/tra hàng'], [d.median_seconds == null ? '—' : d.median_seconds + 's', 'thời gian trả lời (trung vị)'],
+      [d.advice_turns || 0, 'lời tư vấn chốt đơn sau khi chọn size']
     ];
     $('kpis').replaceChildren(...items.map(([v, l]) => { const k = el('div', 'kpi'); k.append(el('b', '', String(v)), el('span', '', l)); return k; }));
   }

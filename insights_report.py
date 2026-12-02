@@ -11,7 +11,8 @@ import insights
 
 OUTCOME={'available':'còn hàng','partial_available':'còn hàng (tra chưa hết kho)','verified_zero':'hết hàng','no_variant':'không có size/màu này',
          'no_match':'không có mẫu khớp','partial_no_match':'chưa tìm ra (tra chưa hết)','metadata_missing':'thiếu dữ liệu sản phẩm',
-         'source_error':'lỗi tra kho','partial':'lỗi tra kho','catalog_loading':'danh mục đang cập nhật','unverified':'lỗi tra kho'}
+         'source_error':'lỗi tra kho','partial':'lỗi tra kho','catalog_loading':'danh mục đang cập nhật','unverified':'lỗi tra kho',
+         'failed':'lỗi tra kho','discovery':'tra chưa xong','all_options':'tra chưa xong','groups':'tra nhiều mẫu'}
 TOPIC={'shipping':'Giao hàng','size_exchange':'Đổi size','warranty':'Bảo hành','store_hours':'Giờ mở cửa','store_address':'Địa chỉ cửa hàng',
        'sale_returns':'Đổi trả hàng sale','new_customer':'Ưu đãi khách mới','loyalty':'Thành viên','business_orders':'Đơn số lượng lớn',
        'tiktok_exchange':'Đổi hàng TikTok','product_links':'Link sản phẩm','customer_support':'Chăm sóc khách hàng'}
@@ -41,22 +42,33 @@ def funnel(events):
         out.append({'name':name,'label':label,'count':len(rows),'visitors':len({e['session'] for e in rows})})
     return out
 
-ISSUE={'catalog_stale':'danh mục quá 5 phút chưa làm mới','inventory':'Haravan chưa trả đủ tồn kho','haravan_unavailable':'không kết nối được Haravan','variant_lookup_budget_exceeded':'tra biến thể quá thời gian','variant_size_metadata_unverified':'dữ liệu size của biến thể chưa rõ','product':'lỗi đọc sản phẩm','collection':'lỗi đọc nhóm sản phẩm'}
+ISSUE={'catalog_stale':'danh mục quá 5 phút chưa làm mới','inventory':'Haravan chưa trả đủ tồn kho','haravan_unavailable':'không kết nối được Haravan','variant_lookup_budget_exceeded':'tra biến thể quá thời gian','variant_size_metadata_unverified':'dữ liệu size của biến thể chưa rõ','product':'lỗi đọc sản phẩm','collection':'lỗi đọc nhóm sản phẩm',
+       'products_unchecked':'hết 15 giây trước khi xem hết sản phẩm','products_omitted':'quá nhiều mẫu khớp, chỉ xem một phần',
+       'variants_omitted':'quá nhiều biến thể, chỉ xem một phần','unknown_spec_products':'sản phẩm thiếu thông số (gót, loại…)','unknown_spec':'sản phẩm thiếu thông số (gót, loại…)',
+       'variants_unclassified':'biến thể thiếu size/màu rõ ràng','inventory_incomplete':'chưa đủ tồn kho từng cửa hàng',
+       'no_candidates':'không tìm thấy mẫu trong danh mục','catalog_loading':'danh mục đang tải','incomplete_unspecified':'chưa rõ (lượt cũ, trước bản ghi lý do)',
+       'invalid_inventory_response':'Haravan trả tồn kho sai định dạng','variant_count_changed_or_incomplete':'số biến thể thay đổi khi đang tra',
+       'variant_color_metadata_unverified':'dữ liệu màu của biến thể chưa rõ','missing_access_token':'thiếu khoá Haravan',
+       'scan_enough_positive':'đã đủ mẫu còn hàng để gợi ý, dừng sớm (bình thường)','scan_time_limit':'hết thời gian tra',
+       'scan_variant_limit':'chạm giới hạn số biến thể mỗi lượt','scan_product_limit':'chạm giới hạn số mẫu mỗi lượt','scan_source_blocked':'Haravan tạm chặn (quá nhiều lượt)'}
 
 def incomplete(found):
     counter=Counter()
     for s in found:
         if s.get('complete'):continue
         codes=json.loads(s.get('issues') or '[]') if s.get('issues') else []
-        if s.get('catalog_age') is not None and s['catalog_age']>300:codes=codes+['catalog_stale']
-        for code in codes or ['unknown']:counter[ISSUE.get(code,code)]+=1
+        if s.get('catalog_age') is not None and s['catalog_age']>300 and 'catalog_stale' not in codes:codes=codes+['catalog_stale']
+        for code in codes or ['incomplete_unspecified']:counter[ISSUE.get(code,code)]+=1
     return counter.most_common(10)
 
 def summarize(turns,found,chats=5,events=()):
     for s in found:
         if s['positive_skus']>0 and s['outcome'] in ('partial','source_error','unverified','catalog_loading'):s['outcome']='partial_available'
+    # Advice turns follow a size-chip card result automatically; they are not
+    # customer questions, so they stay out of turn/speed counts.
+    advice=[t for t in turns if t.get('channel')=='advise'];turns=[t for t in turns if t.get('channel')!='advise']
     ok=[t for t in turns if t['status']=='ok'];failed=[t for t in turns if t['status']=='failed'];limited=[t for t in turns if t['status']=='limited']
-    topics=Counter(TOPIC.get(x,x) for t in ok for x in json.loads(t['policy_topics'] or '[]'))
+    topics=Counter(TOPIC.get(x,x) for t in ok+[a for a in advice if a['status']=='ok'] for x in json.loads(t['policy_topics'] or '[]'))
     search_turns={s['turn_id'] for s in found}
     def top(key,fmt=str,n=10):
         return [[fmt(v),c] for v,c in Counter(s[key] for s in found if s[key] not in (None,'')).most_common(n)]
@@ -78,6 +90,7 @@ def summarize(turns,found,chats=5,events=()):
         'failure_reasons':[[REASON.get(r,r),c] for r,c in Counter(t['reason'] for t in failed+limited).most_common()],
         'quick_stock':sum(1 for t in ok if t['engine']=='haravan-readonly'),'ai':sum(1 for t in ok if t['engine']=='hermes'),
         'median_seconds':round(statistics.median(t['elapsed_ms'] for t in ok if t['elapsed_ms'] is not None)/1000,1) if any(t['elapsed_ms'] is not None for t in ok) else None,
+        'advice_turns':sum(1 for a in advice if a['status']=='ok'),'advice_failed':sum(1 for a in advice if a['status']!='ok'),
         'product_search_turns':len(search_turns),'clarification_turns':sum(t['needs_clarification'] for t in ok),
         'policy_topics':topics.most_common(),
         'sizes':top('size'),'colors':top('color'),'categories':top('category'),'heels':top('heel_cm',lambda v:f'{v:g}cm'),

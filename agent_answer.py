@@ -6,6 +6,24 @@ from decimal import Decimal,InvalidOperation
 FAILURE='Em chưa kiểm tra được tồn kho cho câu này nên chưa trả lời chắc được ạ. Chị không cần gửi lại thông tin, chị thử lại sau ít phút hoặc nhắn Zalo OA Merly (https://oa.zalo.me/2969822963244380594) hoặc gọi/Zalo hotline 0908 190 856 để nhân viên kiểm tra giúp chị nhé.'
 UNAVAILABLE='Em chưa lấy được dữ liệu để trả lời chắc chắn câu này ạ. Chị thử lại sau ít phút hoặc nhắn Zalo OA Merly (https://oa.zalo.me/2969822963244380594) hoặc gọi/Zalo hotline 0908 190 856 để nhân viên hỗ trợ chị nhé.'
 
+PRODUCT_LINK=r'https://(?:www\.)?merlyshoes\.com/products/[A-Za-z0-9_-]+/?(?:\?[^\s)\]]*)?'
+MD_LINK=re.compile(r'\[([^\]\n]{1,120})\]\('+PRODUCT_LINK+r'\)')
+BARE_LINK=re.compile(r'(?:\s*[(\[]\s*)?(?:\b(?:link|xem|tại|ở|đặt hàng|đặt)\b(?:\s+(?:mẫu|sản phẩm|hàng|tại|ở))?\s*[:：]?\s*)?'+PRODUCT_LINK+r'\s*[)\]]?',re.I)
+
+def strip_product_links(text):
+    """Cards already carry each product link; a pasted URL is noise in chat."""
+    if 'merlyshoes.com/products/' not in text:return text
+    lines=[]
+    for line in text.split('\n'):
+        if 'merlyshoes.com/products/' not in line:lines.append(line);continue
+        line=BARE_LINK.sub(' ',MD_LINK.sub(r'\1',line))
+        line=re.sub(r'[ \t]{2,}',' ',line).rstrip(' \t:：-–—,;')
+        line=re.sub(r'\s+([.,!?])',r'\1',line)
+        if line.strip(' \t-*•') :lines.append(line)
+    out='\n'.join(lines)
+    out=re.sub(r'\n{3,}','\n\n',out).strip()
+    return out or text
+
 def verified(report):
     if report.get('mode')=='groups':return all(verified(r) for r in report['groups'])
     return report.get('mode') in ('all_options','discovery') and report.get('complete') is True and not report.get('recheck_failed') and report.get('operation_status') in ('complete','available','verified_zero','no_match')
@@ -58,7 +76,7 @@ def unsupported_heel_listing(text,report,quotes):
         if any(not matches_height(row,parents.get(row['product_id'],{})) for row in positive_rows(group)):return True
     return any(not matches_height(row,row.get('verified_specs',{})) for row in quotes if positive(row))
 
-def present(data,rid,started):
+def present(data,rid,started,strip_links=False):
     from hermes_client import HermesError,EXPECTED
     items=data.get('output')
     if not isinstance(items,list) or len(items)>128:raise HermesError('invalid_response')
@@ -81,6 +99,7 @@ def present(data,rid,started):
     if not isinstance(content,list):raise HermesError('invalid_answer')
     text=''.join(p['text'] for p in content if isinstance(p,dict) and p.get('type')=='output_text' and isinstance(p.get('text'),str))
     if not text.strip() or len(text)>12000:raise HermesError('invalid_answer')
+    if strip_links:text=strip_product_links(text)
     from tool_evidence import repaired_rejections,usable
     repaired=repaired_rejections(calls,outputs,started)
     execution=[item for item in items if item.get('call_id') not in repaired]
@@ -175,5 +194,7 @@ def present(data,rid,started):
     if body.get('needs_clarification') and not has_positive and not any(positive(q) for q in quotes) and not only_question(text):
         reasons.append('unverified_inventory')
         body.update(reply=FAILURE,answer_mode='evidence_guard',lookup_incomplete=True,needs_clarification=False)
+    # Product links already sit on the cards below the reply.
+    if body.get('answer_mode')=='native' and (body.get('stock_options') or body.get('quotes') or body.get('products')):body['reply']=strip_product_links(body['reply'])
     body['_guard_reasons']=list(dict.fromkeys(reasons))
     return body

@@ -10,6 +10,17 @@ if not LOGGER.hasHandlers():LOGGER.addHandler(logging.StreamHandler())
 WEB=Path(__file__).resolve().with_name('pilot-web')
 SECURITY=[('X-Content-Type-Options','nosniff'),('Referrer-Policy','no-referrer'),('X-Frame-Options','DENY'),('Permissions-Policy','camera=(), microphone=(), geolocation=()'),('Content-Security-Policy',"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")]
 ASSETS={'/admin':('admin.html','text/html; charset=utf-8'),'/admin.js':('admin.js','application/javascript; charset=utf-8'),'/admin.css':('admin.css','text/css; charset=utf-8'),'/operator':('index.html','text/html; charset=utf-8'),'/':('index.html','text/html; charset=utf-8'),'/pilot.js':('pilot.js','application/javascript; charset=utf-8'),'/pilot.css':('pilot.css','text/css; charset=utf-8')}
+ADVISE_MARK='(Khách vừa xem thẻ còn hàng; trợ lý gửi lời tư vấn chọn mẫu và đặt hàng.)'
+ADVISE_TASK=(
+ '[Ứng dụng chat gửi, không phải lời khách gõ] Khách vừa bấm chọn size và đã thấy các thẻ còn hàng ở lượt trước '
+ '(mỗi thẻ có nút "Thêm vào giỏ"). Viết MỘT tin ngắn 2–4 câu, xưng "em", gọi khách là "chị":\n'
+ '1) Gợi ý 1–2 lựa chọn trong các thẻ vừa hiển thị và vì sao hợp (màu dễ phối, chiều cao gót, dịp dùng…). '
+ 'Chỉ dùng thông tin có trong thẻ/lịch sử; không khẳng định thêm điều gì về tồn kho.\n'
+ '2) Gọi get_policy để lấy đúng MỘT quyền lợi có nguồn và nói ngắn gọn bằng lời của em — ưu tiên new_customer '
+ '(tạo tài khoản khi đặt đơn để được giảm giá), nếu không có thì shipping hoặc size_exchange. Không bịa con số.\n'
+ '3) Kết bằng lời mời chị bấm "Thêm vào giỏ" trên thẻ rồi "Thanh toán ngay".\n'
+ 'Không tra kho lại, không liệt kê lại toàn bộ thẻ, không dán link, không hỏi lại size.')
+
 def application(env,start):
     def result(code,data,cookie=None):
         body=json.dumps(data,ensure_ascii=False).encode();headers=[('Content-Type','application/json; charset=utf-8'),('Content-Length',str(len(body))),('Cache-Control','no-store'),('X-Content-Type-Options','nosniff')]
@@ -71,18 +82,22 @@ def application(env,start):
             if not isinstance(data,dict) or set(data)-{'model_code','size','color'} or not {'model_code','size'}<=set(data):raise ValueError()
             if not isinstance(data['model_code'],str) or not 1<=len(data['model_code'])<=32 or type(data['size']) is not int or not 35<=data['size']<=43:raise ValueError()
             if 'color' in data and (not isinstance(data['color'],str) or not 1<=len(data['color'])<=40):raise ValueError()
-        elif not isinstance(data,dict) or set(data)!={'message'} or not isinstance(data['message'],str) or not data['message'].strip() or len(data['message'])>1000:raise ValueError()
+        elif isinstance(data,dict) and data=={'advise':True}:pass
+        elif not isinstance(data,dict) or 'message' not in data or set(data)-{'message','fast'} or ('fast' in data and data['fast'] is not True) or not isinstance(data['message'],str) or not data['message'].strip() or len(data['message'])>1000:raise ValueError()
     except (ValueError,TypeError):return result('400 Bad Request',{'error':'invalid_message'})
     if not hermes_client.configured():return result('503 Service Unavailable',{'error':'hermes_not_approved_or_configured'})
     turn_started=time.monotonic()
     diagnostic_id=secrets.token_hex(8)
     sid=None
-    visitor_message=data['message'] if not probe else 'Tra tồn theo lựa chọn: '+json.dumps(data,ensure_ascii=False)
+    advise=not probe and data=={'advise':True}
+    fast=not probe and data.get('fast') is True
+    visitor_message=ADVISE_MARK if advise else data['message'] if not probe else 'Tra tồn theo lựa chọn: '+json.dumps(data,ensure_ascii=False)
+    channel='probe' if probe else 'advise' if advise else 'web'
     def elapsed():return round((time.monotonic()-turn_started)*1000)
     try:
         token,sid=state.identity(env.get('HTTP_COOKIE'))
         def limited(error,retry=1):
-            insights.record_failure(sid,visitor_message,error,status='limited',channel='probe' if probe else 'web',elapsed_ms=elapsed())
+            insights.record_failure(sid,visitor_message,error,status='limited',channel=channel,elapsed_ms=elapsed())
             return result('429 Too Many Requests',{'error':error,'retry_after':retry,'retry_automatically':False})
         with fast_limits.session(sid) as acquired:
             if not acquired:return limited('turn_in_progress')
@@ -91,8 +106,12 @@ def application(env,start):
                 original=answer
                 answer=customer_listing.project(answer)
                 message=visitor_message
-                dialogue.record(sid,message,answer)
-                insights.record(sid,message,original,answer,trace,channel='probe' if probe else 'web',elapsed_ms=elapsed())
+                # A size-chip result with in-stock cards earns one follow-up AI
+                # advice turn (the page asks for it right after showing cards).
+                advisable=fast and bool(customer_listing.positive_rows(answer.get('stock_options')))
+                dialogue.record(sid,message,answer,advisable=advisable)
+                if fast:answer['advice_available']=advisable
+                insights.record(sid,message,original,answer,trace,channel=channel,elapsed_ms=elapsed())
                 answer['diagnostic_id']=diagnostic_id
                 learning_events.emit(diagnostic_id,answer,trace)
                 logging.getLogger('merly.gateway').info('MERLY_CHAT_COMPLETED %s',json.dumps({'diagnostic_id':diagnostic_id,'engine':answer.get('engine'),'answer_mode':answer.get('answer_mode'),'knowledge_revision':answer.get('knowledge_revision'),'elapsed_ms':round((time.monotonic()-turn_started)*1000),**(trace or {})}))
@@ -102,7 +121,8 @@ def application(env,start):
             # AI first, so it can suggest alternatives and help the customer decide
             # (owner request). The deterministic Haravan shortcut answers them only
             # when the AI is limited or fails, and always for the structured probe.
-            scope=data if probe else explicit_stock.parse(data['message'])
+            if advise and not dialogue.claim_advice(sid):return result('409 Conflict',{'error':'nothing_to_advise'})
+            scope=None if advise else data if probe else explicit_stock.parse(data['message'])
             def shortcut():
                 with fast_limits.slot('STOCK') as available:
                     if not available:return limited('stock_capacity')
@@ -111,21 +131,22 @@ def application(env,start):
                     direct=hermes_client.probe_stock(scope)
                     if isinstance(direct.get('stock_options'),dict):direct['stock_options']['resolution_path']='direct_haravan'
                     return deliver(direct)
-            if scope is not None and (probe or os.getenv('MERLY_STOCK_VIA_AI','1')!='1'):return shortcut()
+            if scope is not None and (probe or fast or os.getenv('MERLY_STOCK_VIA_AI','1')!='1'):return shortcut()
             with fast_limits.slot('AI') as available:
                 if not available:return shortcut() if scope is not None else limited('ai_capacity')
                 reservation=state.reserve_checked(sid)
                 if not reservation['available']:return shortcut() if scope is not None else limited(reservation['reason'],reservation['retry_after'])
-                try:reply=hermes_client.chat(data['message'],'merly-sales:web:'+sid,cid)
+                try:reply=hermes_client.chat(ADVISE_TASK if advise else data['message'],'merly-sales:web:'+sid,cid,**({'advise':True} if advise else {}))
                 except hermes_client.HermesError as exc:
                     if scope is None:raise
                     logging.getLogger('merly.gateway').warning('MERLY_STOCK_AI_FALLBACK %s',json.dumps({'diagnostic_id':diagnostic_id,'reason_code':str(exc) if re.fullmatch(r'[a-z0-9_]{1,40}',str(exc)) else 'unclassified'}))
                     return shortcut()
                 state.save(sid,reply['conversation_id'])
                 body={'reply':reply['reply'],'engine':'hermes','source_links':reply.get('source_links',[]),'needs_clarification':reply.get('needs_clarification') is True,'lookup_incomplete':reply.get('lookup_incomplete') is True,'answer_mode':reply.get('answer_mode','native')}
-                if 'stock_options' in reply:body['stock_options']=reply['stock_options']
-                if 'products' in reply:body['products']=reply['products']
-                if 'quotes' in reply:body['quotes']=reply['quotes']
+                # Advice follows cards already on screen: text only, no repeat cards.
+                for key in () if advise else ('stock_options','products','quotes'):
+                    if key in reply:body[key]=reply[key]
+                if advise:body.update(lookup_incomplete=False,needs_clarification=False,advice=True)
                 for key in ('knowledge_revision','approved_policy_topics'):
                     if key in reply:body[key]=reply[key]
                 return deliver(body,{'tools_used':reply.get('_tools_used',[]),'policy_topics':reply.get('_policy_topics',[]),'guard_reasons':reply.get('_guard_reasons',[]),'deferred_guard_reasons':reply.get('_deferred_guard_reasons',[]),'recovered_reasons':reply.get('_recovered_reasons',[]),'repair_attempts':reply.get('_repair_attempts',0),'repair_skipped_reason':reply.get('_repair_skipped_reason') if reply.get('_repair_skipped_reason') in ('source_evidence_incomplete','repeated_argument_failures') else '','history_messages':reply.get('_history_messages',0),'size_reference_attached':reply.get('_size_reference_attached') is True,'lookup_diagnostics':reply.get('_lookup_diagnostics',[]),'tool_diagnostics':reply.get('_tool_diagnostics',[]),'dialogue_contract_version':1})
@@ -139,10 +160,10 @@ def application(env,start):
         if provider not in hermes_client.PROVIDER_REASONS:provider='not_available'
         logging.getLogger('merly.gateway').error('MERLY_CHAT_FAILED %s',json.dumps({'diagnostic_id':diagnostic_id,'reason_code':code,'response_status':status,'provider_reason':provider,'elapsed_ms':round((time.monotonic()-turn_started)*1000)}))
         learning_events.emit(diagnostic_id,failure=code)
-        if sid:insights.record_failure(sid,visitor_message,code,channel='probe' if probe else 'web',elapsed_ms=elapsed())
+        if sid:insights.record_failure(sid,visitor_message,code,channel=channel,elapsed_ms=elapsed())
         return result('503 Service Unavailable',{'error':'hermes_unavailable','reason_code':code,'provider_reason':provider,'diagnostic_id':diagnostic_id,'retry_automatically':False})
     except Exception:
         logging.getLogger('merly.gateway').error('MERLY_CHAT_FAILED %s',json.dumps({'diagnostic_id':diagnostic_id,'reason_code':'pilot_unavailable','elapsed_ms':round((time.monotonic()-turn_started)*1000)}))
         learning_events.emit(diagnostic_id,failure='pilot_unavailable')
-        if sid:insights.record_failure(sid,visitor_message,'pilot_unavailable',channel='probe' if probe else 'web',elapsed_ms=elapsed())
+        if sid:insights.record_failure(sid,visitor_message,'pilot_unavailable',channel=channel,elapsed_ms=elapsed())
         return result('503 Service Unavailable',{'error':'pilot_unavailable','diagnostic_id':diagnostic_id,'retry_automatically':False})

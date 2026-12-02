@@ -70,7 +70,7 @@ def history(key):
     finally:db.close()
 
 @state.serialized
-def record(key,message,answer):
+def record(key,message,answer,advisable=False):
     if not isinstance(message,str) or not 1<=len(message)<=2000 or not isinstance(answer.get('reply'),str) or not 1<=len(answer['reply'])<=12000:raise ValueError('invalid_delivered_turn')
     now=time.time();db=_db()
     try:
@@ -82,6 +82,7 @@ def record(key,message,answer):
             turn={'user':message,'reply':answer['reply'],'view':_view(answer)}
             reference=_size_reference(answer)
             if reference is not None:turn['size_reference']=reference
+            if advisable:turn['advisable']=True
             turns.append(turn)
             turns=turns[-MAX_TURNS:]
             while len(turns)>1 and len(json.dumps(turns,ensure_ascii=False).encode())>MAX_BYTES:turns.pop(0)
@@ -94,6 +95,21 @@ def record(key,message,answer):
             if len(raw.encode())>MAX_BYTES:raise ValueError('delivered_turn_too_large')
             db.execute('INSERT INTO dialogue_v2 VALUES(?,?,?) ON CONFLICT(sid) DO UPDATE SET turns=excluded.turns,seen=excluded.seen',(key,raw,now))
             db.execute('DELETE FROM dialogue_v2 WHERE sid IN (SELECT sid FROM dialogue_v2 ORDER BY seen DESC,sid LIMIT -1 OFFSET ?)',(MAX_SESSIONS,))
+    finally:db.close()
+
+@state.serialized
+def claim_advice(key):
+    """One AI advice turn per fast card result, only while it is the latest turn."""
+    now=time.time();db=_db()
+    try:
+        with db:
+            db.execute('BEGIN IMMEDIATE')
+            row=db.execute('SELECT turns FROM dialogue_v2 WHERE sid=? AND seen>=?',(key,now-TTL)).fetchone()
+            turns=json.loads(row[0]) if row else []
+            if not turns or turns[-1].get('advisable') is not True:return False
+            turns[-1].pop('advisable')
+            db.execute('UPDATE dialogue_v2 SET turns=? WHERE sid=?',(json.dumps(turns,ensure_ascii=False),key))
+            return True
     finally:db.close()
 
 @state.serialized

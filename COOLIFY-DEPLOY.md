@@ -58,3 +58,18 @@ Startup replaces only our own managed OpenRouter/Gemini model settings with
 `provider: openai-api`, `base_url: https://api.openai.com/v1` (a backup of the old
 config is kept). Hermes uses the Responses API with `store: false`. Switch back by
 setting `MERLY_SALES_PROVIDER=openrouter` (or `gemini`) and redeploying.
+
+Trying a stronger model for sales advice: change only `MERLY_OPENAI_MODEL` on
+hermes-sales (for example from `gpt-6-luna` to `gpt-6.1-terra`) and redeploy.
+Compare a few size-chip conversations in /admin ("lời tư vấn chốt đơn sau khi
+chọn size", add-to-cart funnel) and the OpenAI usage page before keeping it.
+
+## Size chip: cards first, AI advice second
+
+A size chip on the website sends `{"message":…, "fast":true}`. If the message is
+a literal model+size stock question, the read-only Haravan shortcut answers in
+seconds with cards. When at least one card is in stock, the page then sends
+`{"advise":true}`: one AI turn (allowed once per card result, same AI budgets)
+writes a short recommendation from the shown cards, one sourced benefit via
+`get_policy`, and the "Thêm vào giỏ" call to action. Typed questions still go to
+the AI first. Advice turns are counted separately in /admin.

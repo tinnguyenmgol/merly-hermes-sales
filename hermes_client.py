@@ -76,7 +76,7 @@ def audit():
     except AuditError:raise HermesError('sales_runtime_attestation_required') from None
     return True
 
-def chat(message,user,previous_response_id=''):
+def chat(message,user,previous_response_id='',advise=False):
     """One native agent run; explicit delivered history, not hidden response chains.
     previous_response_id is a compatibility/diagnostic argument, never replayed:
     native chains can contain wording the adapter did not deliver to the customer.
@@ -108,7 +108,10 @@ def chat(message,user,previous_response_id=''):
         raise exc
     rid=data.get('id')
     if not isinstance(rid,str) or not re.fullmatch(r'resp_[A-Za-z0-9_-]{1,120}',rid):raise HermesError('invalid_response_id')
+    import functools
     from agent_answer import present
+    # An advice turn follows cards already shown; links stay on the cards.
+    if advise:present=functools.partial(present,strip_links=True)
     answer=present(data,rid,turn_started)
     answer=turn_contract.recover(answer,payload,user,turn_started,deadline,request,present)
     answer['source_links']=list(dict.fromkeys(answer.get('source_links',[])+reference_links))[:64]
