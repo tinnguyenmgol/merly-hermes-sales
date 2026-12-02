@@ -33,7 +33,7 @@ CREATE TABLE IF NOT EXISTS events (ts REAL NOT NULL, day TEXT NOT NULL, session 
 CREATE INDEX IF NOT EXISTS events_ts ON events(ts);
 '''
 # Sales funnel events sent by the widget/chat page; fixed names only.
-EVENTS=('open_button','open_teaser','size_chip','add_to_cart','add_to_cart_failed','checkout')
+EVENTS=('open_button','open_teaser','size_chip','filter','add_to_cart','add_to_cart_failed','checkout')
 EVENTS_PER_SESSION_DAY=60
 
 def enabled():

@@ -6,6 +6,7 @@ from urllib.parse import urlsplit
 sys.path.insert(0,str(Path(__file__).parent/'vendor'))
 import catalog,haravan_client as h,promotions
 import haravan_variants,catalog_query
+from catalog_facets import color_matches
 from media_urls import picture
 ROOT=Path(__file__).parent
 LOCATIONS={80371:'876 Trường Sa',80441:'561 Lũy Bán Bích',977854:'Tổng Kho'}
@@ -49,7 +50,7 @@ from product_measurements import measurement_specs as verified_product_specs
 
 SEARCH_FIELDS={'heel_selection':(str,1,24),'heel_mode':(str,1,11),'model_code':(str,1,32),'query':(str,1,120),'collection':(str,1,120),'collection_hint':(str,1,120),'color':(str,1,40),'size':(int,35,43),'heel_cm':(float,0,15),'category':(str,1,60),'occasion':(str,1,60),'limit':(int,1,6),'check_stock':(bool,0,0),'stock_request_id':(str,32,32)}
 
-def search_products(data,candidate_only=False,candidate_limit=None):
+def search_products(data,candidate_only=False,candidate_limit=None,heel_tolerance=0):
     validate(data,SEARCH_FIELDS)
     from product_measurements import search_scope
     try:data=search_scope(data)
@@ -95,7 +96,7 @@ def search_products(data,candidate_only=False,candidate_limit=None):
                 if field=='category' and (p.get('product_type') or approved.get('category')):mismatch=True
                 else:missing.add(field)
                 continue
-            match=actual==data[field] if field=='heel_cm' else catalog.norm(actual)==catalog.norm(data[field])
+            match=(abs(actual-data[field])<=heel_tolerance if candidate_only and heel_tolerance else actual==data[field]) if field=='heel_cm' else catalog.norm(actual)==catalog.norm(data[field])
             if not match:mismatch=True
         if mismatch:continue
         if missing:
@@ -103,17 +104,18 @@ def search_products(data,candidate_only=False,candidate_limit=None):
         variants=[];stock_hint=False
         for v in p['variants']:
             size=variant_size(p,v);color=variant_color(p,v)
-            if type(v.get('inventory_quantity')) is int and v['inventory_quantity']>0 and ('size' not in data or size==str(data['size'])) and ('color' not in data or color is not None and catalog.norm(color)==catalog.norm(data['color'])):stock_hint=True
+            if type(v.get('inventory_quantity')) is int and v['inventory_quantity']>0 and ('size' not in data or size==str(data['size'])) and ('color' not in data or color_matches(data['color'],color)):stock_hint=True
             if not candidate_only and 'size' in data and str(data['size'])!=size:continue
-            if not candidate_only and 'color' in data and (color is None or catalog.norm(data['color'])!=catalog.norm(color)):continue
+            if not candidate_only and 'color' in data and (color is None or not color_matches(data['color'],color)):continue
             variants.append({'variant_id':v['id'],'size':size,'color':color})
         if variants or candidate_only:
             evidence={}
             if 'category' in data:evidence['category']=catalog_query.category_evidence(p,data['category'],approved)
             if 'query' in data:evidence['query']={'field':'title/product_type','value':data['query']}
-            hint=any(('size' not in data or v['size']==str(data['size'])) and ('color' not in data or v['color'] is not None and catalog.norm(v['color'])==catalog.norm(data['color'])) for v in variants)
+            hint=any(('size' not in data or v['size']==str(data['size'])) and ('color' not in data or color_matches(data['color'],v['color'])) for v in variants)
             unknown_hint=any(v['size'] is None or ('color' in data and v['color'] is None) for v in variants)
-            results.append({'_stock_hint':stock_hint,'_candidate_rank':0 if hint else 1 if unknown_hint else 2,'product_id':p['id'],'title':p.get('title',''),'product_type':p.get('product_type'),'image_url':image(p),'image_scope':'product','product_url':product_url(p),'variants':variants[:12],'variants_total':len(variants),'variants_truncated':len(variants)>12,'verified_specs':{k:meta[k] for k in ('heel_cm','category','occasion') if k in meta},'match_evidence':evidence,'availability':'not_checked'})
+            exact_heel='heel_cm' not in data or meta.get('heel_cm')==data['heel_cm']
+            results.append({'_stock_hint':stock_hint,'_candidate_rank':(0 if hint else 1 if unknown_hint else 2)+(0 if exact_heel else 3),'product_id':p['id'],'title':p.get('title',''),'product_type':p.get('product_type'),'image_url':image(p),'image_scope':'product','product_url':product_url(p),'variants':variants[:12],'variants_total':len(variants),'variants_truncated':len(variants)>12,'verified_specs':{k:meta[k] for k in ('heel_cm','category','occasion') if k in meta},'match_evidence':evidence,'availability':'not_checked'})
     if candidate_only:results=collection_catalog.prioritize(results,preferred_ids,candidate_limit or catalog_query.MAX_SCAN_PRODUCTS)
     for p in results:
         p.pop('_candidate_rank',None);p.pop('_stock_hint',None)
