@@ -1,7 +1,7 @@
 'use strict';
 (() => {
   const $ = id => document.getElementById(id);
-  let csrf = '', busy = false, composing = false, cardsLeft = 4;
+  let csrf = '', busy = false, composing = false, cardsLeft = 4, nextFast = false;
   const positive=row=>row&&Number.isSafeInteger(row.known_available)&&row.known_available>0;
   // Haravan titles are long SEO strings; the card shows the part before the first comma.
   const shortTitle=t=>{const s=t.split(',')[0].trim();return s.length>90?s.slice(0,88).trimEnd()+'…':s;};
@@ -49,8 +49,20 @@
     const welcome=document.querySelector('.welcome p');if(welcome)welcome.textContent='Chị đang xem mẫu '+ctx.model+'. Chị mang size mấy ạ? Em kiểm tra còn hàng ngay.';
     const box=document.createElement('div');box.className='sizes';box.setAttribute('role','group');box.setAttribute('aria-label','Chọn size');
     for(let n=35;n<=43;n++){const b=document.createElement('button');b.type='button';b.textContent=String(n);
-      b.addEventListener('click',()=>{if(busy||!csrf)return;event('size_chip');box.remove();$('message').value='mã '+ctx.model+' size '+n+' còn màu gì';controls();$('chat').requestSubmit();});box.append(b);}
+      b.addEventListener('click',()=>{if(busy||!csrf)return;event('size_chip');box.remove();$('message').value='mã '+ctx.model+' size '+n+' còn màu gì';nextFast=true;controls();$('chat').requestSubmit();});box.append(b);}
     document.querySelector('.welcome').append(box);
+  }
+  // After size-chip cards: the AI writes a short advice + closing note below them.
+  async function advise(){
+    const typing=document.createElement('div');typing.className='turn assistant typing';typing.setAttribute('aria-label','Merly đang soạn gợi ý');
+    for(let i=0;i<3;i++)typing.append(document.createElement('span'));
+    $('conversation').append(typing);$('status').textContent='Em đang soạn gợi ý chọn mẫu cho chị…';
+    const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),60000);
+    try{const r=await fetch('/api/public/chat',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-Merly-CSRF':csrf},body:JSON.stringify({advise:true}),signal:abort.signal});
+      const d=r.ok?await r.json():null;typing.remove();
+      if(d&&typeof d.reply==='string'&&d.reply.trim()){turn('assistant',d.reply,window.MerlyLinks?window.MerlyLinks.sources(d):[]);const last=$('conversation').lastElementChild;if(last&&last.scrollIntoView)last.scrollIntoView({block:'nearest',behavior:'smooth'});}}
+    catch(_){typing.remove();}
+    finally{clearTimeout(timer);$('status').textContent='';}
   }
   function controls() { $('send').disabled = busy || !csrf || !$('message').value.trim(); }
   function turn(kind,text,links=[]) { const node=document.createElement('div');node.className='turn '+kind;if(kind==='assistant'&&window.MerlyLinks)window.MerlyLinks.append(node,text,links);else node.textContent=text;$('conversation').append(node); }
@@ -119,12 +131,12 @@
   });
   $('chat').addEventListener('submit',async e=>{
     e.preventDefault();if(busy||composing||!csrf||!$('message').value.trim())return;
-    const message=$('message').value;if(!message.trim()||message.length>1000)return;
+    const message=$('message').value;if(!message.trim()||message.length>1000)return;const fast=nextFast;nextFast=false;let followUp=false;
     turn('user',message);$('message').value='';busy=true;controls();$('status').textContent='Merly đang trả lời, chị đợi em chút nhé…';
     const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),70000);
-    try {const r=await fetch('/api/public/chat',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-Merly-CSRF':csrf},body:JSON.stringify({message}),signal:abort.signal});let d;try{d=await r.json();}catch(_){throw publicError('Em đang gặp trục trặc nên chưa trả lời được ạ. Chị thử lại sau ít phút nhé.');}if(!r.ok)throw publicError(failure(d,r.status));if(!d||typeof d.reply!=='string'||!d.reply.trim())throw publicError('Em đang gặp trục trặc nên chưa trả lời được ạ. Chị thử lại sau ít phút nhé.');turn('assistant',d.reply,window.MerlyLinks?window.MerlyLinks.sources(d):[]);if(!d.needs_clarification&&(d.lookup_incomplete||d.answer_mode==='protocol_guard')&&typeof d.diagnostic_id==='string'&&/^[a-f0-9]{16}$/.test(d.diagnostic_id)){const note=document.createElement('small');note.className='diagnostic';note.textContent='Mã hỗ trợ: '+d.diagnostic_id;$('conversation').lastElementChild.append(document.createElement('br'),note);}cardsLeft=4;if(window.MerlyMedia)window.MerlyMedia.reset();stock(d.stock_options);products(d.products);quotes(d.quotes);if(d.listing?.has_more){const more=document.createElement('small');more.textContent='Em đang gửi '+d.listing.shown+' trong '+d.listing.verified_positive_skus+' lựa chọn còn hàng. Chị muốn xem thêm thì nhắn em nhé.';$('conversation').append(more);}$('status').textContent=d.needs_clarification?'Merly đang chờ chị trả lời.':d.lookup_incomplete?'Lượt tra chưa xong; chị không cần nhập lại yêu cầu.':'';}
+    try {const r=await fetch('/api/public/chat',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-Merly-CSRF':csrf},body:JSON.stringify(fast?{message,fast:true}:{message}),signal:abort.signal});let d;try{d=await r.json();}catch(_){throw publicError('Em đang gặp trục trặc nên chưa trả lời được ạ. Chị thử lại sau ít phút nhé.');}if(!r.ok)throw publicError(failure(d,r.status));if(!d||typeof d.reply!=='string'||!d.reply.trim())throw publicError('Em đang gặp trục trặc nên chưa trả lời được ạ. Chị thử lại sau ít phút nhé.');turn('assistant',d.reply,window.MerlyLinks?window.MerlyLinks.sources(d):[]);if(!d.needs_clarification&&(d.lookup_incomplete||d.answer_mode==='protocol_guard')&&typeof d.diagnostic_id==='string'&&/^[a-f0-9]{16}$/.test(d.diagnostic_id)){const note=document.createElement('small');note.className='diagnostic';note.textContent='Mã hỗ trợ: '+d.diagnostic_id;$('conversation').lastElementChild.append(document.createElement('br'),note);}cardsLeft=4;if(window.MerlyMedia)window.MerlyMedia.reset();stock(d.stock_options);products(d.products);quotes(d.quotes);if(d.listing?.has_more){const more=document.createElement('small');more.textContent='Em đang gửi '+d.listing.shown+' trong '+d.listing.verified_positive_skus+' lựa chọn còn hàng. Chị muốn xem thêm thì nhắn em nhé.';$('conversation').append(more);}$('status').textContent=d.needs_clarification?'Merly đang chờ chị trả lời.':d.lookup_incomplete?'Lượt tra chưa xong; chị không cần nhập lại yêu cầu.':'';followUp=fast&&d.advice_available===true;}
     catch(err){$('status').textContent=err.name==='AbortError'?'Em trả lời hơi lâu nên bị ngắt giữa chừng ạ. Chị đợi một chút rồi gửi lại giúp em nhé.':err.safeForPublic?err.message:'Chưa gửi được tin nhắn, chị kiểm tra kết nối mạng rồi thử lại giúp em nhé.';}
-    finally{clearTimeout(timer);busy=false;controls();}
+    finally{clearTimeout(timer);if(followUp)await advise();busy=false;controls();}
   });
   session();
 })();

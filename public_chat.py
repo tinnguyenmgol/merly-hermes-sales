@@ -74,17 +74,20 @@ def handle(env,start,forward):
         size=int(env.get('CONTENT_LENGTH','0'))
         if not 0<size<=8192:raise ValueError()
         data=json.loads(env['wsgi.input'].read(size))
-        if not isinstance(data,dict) or 'message' not in data or set(data)-{'message','consent'}:raise ValueError()
-        # Older open tabs can still send their genuinely checked legacy field.
-        # New UI sends message only; never manufacture a consent claim.
-        if 'consent' in data and data['consent'] is not True:raise ValueError()
-        if not isinstance(data['message'],str) or not data['message'].strip() or len(data['message'])>1000:raise ValueError()
+        # {'advise':true} asks for the AI advice that follows size-chip cards.
+        if data!={'advise':True}:
+            if not isinstance(data,dict) or 'message' not in data or set(data)-{'message','consent','fast'}:raise ValueError()
+            # Older open tabs can still send their genuinely checked legacy field.
+            # New UI sends message only; never manufacture a consent claim.
+            if 'consent' in data and data['consent'] is not True:raise ValueError()
+            if 'fast' in data and data['fast'] is not True:raise ValueError()
+            if not isinstance(data['message'],str) or not data['message'].strip() or len(data['message'])>1000:raise ValueError()
     except (ValueError,TypeError,KeyError):return result('400 Bad Request',{'error':'invalid_message'})
     if not allow_turn(token):return result('429 Too Many Requests',{'error':'visitor_rate_limit','retry_after':60})
     try:rate=state.resource('PUBLIC')
     except sqlite3.Error:return result('503 Service Unavailable',{'error':'unavailable','retry_automatically':False})
     if not rate['available']:return result('429 Too Many Requests',{'error':'public_rate_limit','retry_after':rate['retry_after']})
-    raw=json.dumps({'message':data['message']}).encode()
+    raw=json.dumps({'advise':True} if data=={'advise':True} else {'message':data['message'],**({'fast':True} if data.get('fast') is True else {})}).encode()
     internal=dict(env,PATH_INFO='/api/chat',HTTP_AUTHORIZATION='Bearer '+os.environ['PILOT_ACCESS_KEY'],HTTP_COOKIE='merly_hermes_pilot='+token,CONTENT_LENGTH=str(len(raw)))
     internal['wsgi.input']=io.BytesIO(raw)
     captured={}

@@ -100,6 +100,24 @@ def _clean(value,kind):
     if kind is float:return float(value) if type(value) in (int,float) and 0<=value<=30 else None
     return _mask(value.strip())[:80] if isinstance(value,str) and value.strip() else None
 
+COVERAGE_CODES=(('unverified_products','products_unchecked'),('omitted_products','products_omitted'),('omitted_variants','variants_omitted'),
+  ('unknown_spec_products','unknown_spec'),('unclassified_variants','variants_unclassified'))
+
+def coverage_codes(report,rows):
+    """Why an inventory lookup stayed incomplete, read from its coverage counters."""
+    cov=report.get('coverage') if isinstance(report.get('coverage'),dict) else {}
+    codes=[code for key,code in COVERAGE_CODES if type(cov.get(key)) is int and cov[key]>0]
+    scan=report.get('scan') if isinstance(report.get('scan'),dict) else {}
+    if scan.get('stop_reason') in ('time_limit','enough_positive','variant_limit','product_limit','source_blocked'):codes.insert(0,'scan_'+scan['stop_reason'])
+    if any(r.get('inventory_complete') is False for r in rows):codes.append('inventory_incomplete')
+    if cov.get('candidate_products')==0 and report.get('mode')=='all_options':codes.append('no_candidates')
+    source=report.get('source_status')
+    if source=='catalog_loading' or (isinstance(source,dict) and source.get('ready') is False) or report.get('operation_status')=='catalog_loading':codes.append('catalog_loading')
+    age=report.get('catalog_age_seconds')
+    if age is None and isinstance(source,dict):age=source.get('age_seconds')
+    if type(age) in (int,float) and age>300:codes.append('catalog_stale')
+    return codes
+
 def searches(report):
     """Criteria values + outcome for each inventory lookup in a stock report."""
     if not isinstance(report,dict):return []
@@ -125,6 +143,10 @@ def searches(report):
         if isinstance(item,dict):
             code=item.get('code') or item.get('stage')
             if isinstance(code,str) and re.fullmatch(r'[a-z_]{1,48}',code) and code not in codes:codes.append(code)
+    if report.get('complete') is not True:
+        for code in coverage_codes(report,rows):
+            if code not in codes:codes.append(code)
+        if not codes:codes.append('incomplete_unspecified')
     age=report.get('catalog_age_seconds')
     entry['issues']=json.dumps(codes[:8]);entry['catalog_age']=float(age) if type(age) in (int,float) else None
     entry.update(outcome=outcome[:40],positive_skus=len({r.get('variant_id') for r in positive}),positive_products=len({r.get('product_id') for r in positive}),complete=1 if report.get('complete') is True else 0)
