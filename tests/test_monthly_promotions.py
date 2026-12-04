@@ -76,3 +76,21 @@ def test_card_offers_sanitized():
     good={'label':'SẮC ĐỎ NOEL 30%','benefit':'Giảm 30%','ends_on':'31/12/2026'}
     bad=[{'label':'<b>x</b>','benefit':'Giảm 30%'},{'label':'ok','benefit':'free money'},{'label':'ok','benefit':'Giảm 5%','ends_on':'mai'},'x']
     assert stock_report.clean_offers([good,*bad])==[good]
+
+def test_time_window_customer_only_and_hidden_programs_skipped(shop,monkeypatch):
+    shop['promotions']+=[program(8,'Middle night Flash Sale',rule_customs=[{'name':'time_range','value':'0-2'}]),
+                         program(9,'VIP',customers_selection='customersegment_prerequisite')]
+    assert [o['label'] for o in load()]==['SẮC ĐỎ NOEL 30%','SẮC ĐỎ NOEL 20%','Freeship toàn shop']
+    monkeypatch.setenv('MERLY_PROMOTION_HIDE','6, 2')
+    assert [o['label'] for o in load()]==['SẮC ĐỎ NOEL 30%']
+
+def test_inspect_explains_decisions_and_never_prints_codes(shop,capsys):
+    shop['promotions'].append(program(10,'MUA 1 TẶNG 3',discount_type='gift'))
+    promotions.inspect()
+    out=capsys.readouterr().out
+    lines=[__import__('json').loads(l) for l in out.splitlines() if l.startswith('{') and '"id"' in l]
+    reasons={l['ten']:(l['bot_doc'],l['ly_do']) for l in lines}
+    assert reasons['SẮC ĐỎ NOEL 30%']==(True,'đang chạy trên website')
+    assert reasons['Hết hạn'][1]=='đã hết hạn' and reasons['Tắt'][1]=='đang tắt'
+    assert reasons['MUA 1 TẶNG 3'][1].startswith('loại ưu đãi') and reasons['Chỉ tại cửa hàng'][0] is False
+    assert 'NOEL10' not in out and 'NOIBO50' not in out and '"ma_giam_gia": 2' in out

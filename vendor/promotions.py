@@ -166,6 +166,28 @@ def scope(row):
 def _date_vn(d):
     return d.astimezone(timezone.utc).strftime('%d/%m/%Y') if d else None
 
+def hidden_ids():
+    import os
+    return {int(x) for x in re.findall(r'\d{1,16}',os.getenv('MERLY_PROMOTION_HIDE',''))}
+
+def decide(resource,row,now,flag=''):
+    """(reads, reason, summary) for one Haravan program/code — the same rule the
+    bot uses, so `--inspect` shows the owner exactly what will be said."""
+    if row.get('id') in hidden_ids():return False,'chủ shop ẩn (MERLY_PROMOTION_HIDE)',None
+    if resource=='discounts' and not (flag and row.get(flag) is True):return False,'mã giảm giá: không có cờ hiển thị trên website',None
+    if row.get('status')!='enabled':return False,'đang tắt',None
+    try:item=summary(row,resource,row['id'],now)
+    except (ValueError,TypeError,KeyError):return False,'loại ưu đãi bot chưa đọc được (quà tặng, combo…)',None
+    if not item:
+        start=date(row.get('starts_at'));end=date(row.get('ends_at'))
+        if end and now>=end:return False,'đã hết hạn',None
+        if start and now<start:return False,'chưa bắt đầu',None
+        return False,'không áp dụng kênh website hoặc hết lượt',None
+    rules={r.get('name') for r in row.get('rule_customs') or [] if isinstance(r,dict)}
+    if 'time_range' in rules:return False,'chỉ chạy theo khung giờ',None
+    if row.get('customers_selection') not in (None,'all'):return False,'chỉ dành cho nhóm khách riêng',None
+    return True,'đang chạy trên website',item
+
 def build(now=None):
     import os
     now=now or datetime.now(timezone.utc);offers=[];seen=set()
@@ -173,10 +195,9 @@ def build(now=None):
     sources=[('promotions',r) for r in _list('promotions')]
     if flag:sources+=[('discounts',r) for r in _list('discounts') if r.get(flag) is True]
     for resource,row in sources:
-        try:
-            item=summary(row,resource,row['id'],now)
-            if not item:continue
-            covered=scope(row)
+        reads,_,item=decide(resource,row,now,flag)
+        if not reads:continue
+        try:covered=scope(row)
         except (ValueError,TypeError,KeyError,h.HaravanError):continue
         label=clean_label(item['label'])
         key=(label.lower(),item['benefit'],None if covered is None else frozenset(covered))
@@ -236,15 +257,24 @@ def attach(rows):
     return rows
 
 def inspect():
-    """Operator view: which programs/codes exist and which boolean fields codes
-    carry, to find the 'shown on website' flag. Prints to the operator only."""
-    for resource in ('promotions','discounts'):
-        try:rows=_list(resource)
-        except h.HaravanError as e:print(json.dumps({'resource':resource,'error':str(e)}));continue
-        for r in rows[:60]:
-            flags={k:v for k,v in r.items() if type(v) is bool}
-            print(json.dumps({'resource':resource,'id':r.get('id'),'name':r.get('name') or r.get('code'),'status':r.get('status'),
-                              'starts_at':r.get('starts_at'),'ends_at':r.get('ends_at'),'boolean_fields':flags},ensure_ascii=False))
+    """Operator view: what the bot will say about each program, and why not.
+    Discount codes are only counted (many are personal; codes are not printed)."""
+    import os
+    now=datetime.now(timezone.utc);flag=os.getenv('MERLY_DISCOUNT_WEB_FIELD','').strip()
+    try:rows=_list('promotions')
+    except h.HaravanError as e:print(json.dumps({'resource':'promotions','error':str(e)}));rows=[]
+    for r in rows:
+        reads,reason,item=decide('promotions',r,now,flag)
+        line={'id':r.get('id'),'ten':clean_label(str(r.get('name') or '')),'bot_doc':reads,'ly_do':reason,
+              'kenh':r.get('entitled_channels') if r.get('channels_selection') not in (None,'all') else 'tất cả',
+              'loai':r.get('discount_type'),'pham_vi_sp':r.get('products_selection') or 'all'}
+        if item:line['uu_dai']=item['benefit']
+        print(json.dumps(line,ensure_ascii=False))
+    try:
+        codes=_list('discounts')
+        shown=[c for c in codes if flag and c.get(flag) is True]
+        print(json.dumps({'ma_giam_gia':len(codes),'bot_doc':len(shown),'ghi_chu':'Haravan không có cờ "hiển thị trên website" cho mã; bot không đọc mã nào.' if not flag else 'Cờ: '+flag},ensure_ascii=False))
+    except h.HaravanError as e:print(json.dumps({'resource':'discounts','error':str(e)}))
 
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description='Operator-only GET permission probe; no coupon/name/customer fields are printed.')
