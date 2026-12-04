@@ -22,6 +22,35 @@ ADVISE_TASK=(
  '3) Kết bằng lời mời chị bấm "Thêm vào giỏ" trên thẻ rồi "Thanh toán ngay".\n'
  'Không tra kho lại, không liệt kê lại toàn bộ thẻ, không dán link, không hỏi lại size.')
 
+def lesson_api(env,result):
+    """Owner "Dạy bot" API (behind the admin key): list, draft from a real
+    conversation + feedback, edit, replay on past chats, switch on/off, delete."""
+    import lessons
+    path=env.get('PATH_INFO');method=env.get('REQUEST_METHOD')
+    try:
+        if path=='/api/admin/lessons' and method=='GET':return result('200 OK',{'lessons':lessons.listing(),'max_active':lessons.MAX_ACTIVE})
+        if method!='POST':return result('405 Method Not Allowed',{'error':'post_required'})
+        if env.get('CONTENT_TYPE','').split(';')[0]!='application/json':return result('415 Unsupported Media Type',{'error':'json_required'})
+        n=int(env.get('CONTENT_LENGTH','0'))
+        if not 0<n<=4096:return result('413 Content Too Large',{'error':'body_limit'})
+        data=json.loads(env['wsgi.input'].read(n))
+        if not isinstance(data,dict):raise ValueError()
+        lid=data.get('id')
+        if path!='/api/admin/lessons/draft' and (type(lid) is not int or lid<1):raise ValueError()
+        if path=='/api/admin/lessons/draft':return result('200 OK',lessons.draft(data.get('session'),data.get('feedback'),hermes_client.write_lesson))
+        if path=='/api/admin/lessons/edit':return result('200 OK',lessons.edit(lid,data.get('instruction')))
+        if path=='/api/admin/lessons/status':return result('200 OK',lessons.set_status(lid,data.get('status')))
+        if path=='/api/admin/lessons/replay':
+            lessons.run_replay(lid,hermes_client.replay);return result('202 Accepted',lessons.get(lid))
+        if path=='/api/admin/lessons/delete':
+            lessons.delete(lid);return result('200 OK',{'deleted':lid})
+        return result('404 Not Found',{'error':'not_found'})
+    except lessons.LessonError as exc:return result('404 Not Found' if str(exc)=='not_found' else '400 Bad Request',{'error':str(exc)})
+    except (ValueError,TypeError,KeyError):return result('400 Bad Request',{'error':'invalid_request'})
+    except hermes_client.HermesError as exc:return result('503 Service Unavailable',{'error':'writer_unavailable','reason':str(exc)[:40]})
+    except (sqlite3.Error,OSError):
+        LOGGER.warning('MERLY_LESSONS_FAILED');return result('503 Service Unavailable',{'error':'lessons_unavailable'})
+
 def application(env,start):
     def result(code,data,cookie=None):
         body=json.dumps(data,ensure_ascii=False).encode();headers=[('Content-Type','application/json; charset=utf-8'),('Content-Length',str(len(body))),('Cache-Control','no-store'),('X-Content-Type-Options','nosniff')]
@@ -53,6 +82,7 @@ def application(env,start):
         except (sqlite3.Error,OSError,ValueError):
             logging.getLogger('merly.gateway').warning('MERLY_INSIGHTS_DASHBOARD_FAILED')
             return result('503 Service Unavailable',{'error':'insights_unavailable'})
+    if env.get('PATH_INFO','').startswith('/api/admin/lessons'):return lesson_api(env,result)
     if env.get('PATH_INFO')=='/health' and env.get('REQUEST_METHOD')=='GET':return result('200 OK',{'hermes_configured':hermes_client.configured(),'pilot_only':True})
     if env.get('PATH_INFO')=='/api/readiness' and env.get('REQUEST_METHOD')=='GET':
         missing=[k for k in ('HERMES_SALES_ISOLATION_APPROVED','HERMES_CUSTOMER_DATA_APPROVED','HERMES_MODEL_COST_APPROVED') if os.getenv(k)!='1']

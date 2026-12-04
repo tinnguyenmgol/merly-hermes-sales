@@ -25,3 +25,12 @@ details{border-top:1px solid var(--line);padding:8px 0}summary{cursor:pointer;fo
 footer{color:#7a6b62;font-size:.82rem;margin:16px 0}[hidden]{display:none!important}
 .scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
 article h3{font-size:.95rem;margin:14px 0 6px}
+.teach{display:grid;gap:6px;margin-top:10px;padding:10px;border:1px dashed #c9b7a6;border-radius:10px}
+.teach textarea,.lesson textarea{width:100%;font:inherit;padding:8px;border:1px solid #d8c8b8;border-radius:8px;box-sizing:border-box}
+.lesson{border:1px solid #e5d8cb;border-radius:12px;padding:12px;margin:10px 0;background:#fff}
+.lesson.active{border-color:#7a9a6a}.lesson-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}
+.badge{font-size:.8rem;padding:2px 8px;border-radius:99px;background:#eee}.badge.active{background:#dff0d6}.badge.draft{background:#fdf0d5}
+.actions{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}.actions button{min-height:40px}
+button.primary{background:#5f7a4f;color:#fff}button.danger{background:#fff;color:#a33;border:1px solid #e3b5b5}
+.compare{display:grid;grid-template-columns:1fr 1fr;gap:6px}.msg.before{opacity:.75}.warn{color:#a33}
+@media (max-width:560px){.compare{grid-template-columns:1fr}}

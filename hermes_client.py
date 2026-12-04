@@ -86,7 +86,7 @@ def add_usage(spent,data):
         value=usage.get(key)
         if type(value) is int and 0<=value<10**9:spent[key]+=value
 
-def chat(message,user,previous_response_id='',advise=False):
+def chat(message,user,previous_response_id='',advise=False,lessons=None):
     """One native agent run; explicit delivered history, not hidden response chains.
     previous_response_id is a compatibility/diagnostic argument, never replayed:
     native chains can contain wording the adapter did not deliver to the customer.
@@ -104,7 +104,8 @@ def chat(message,user,previous_response_id='',advise=False):
     try:knowledge,revision,approved=policy_knowledge.context(Path(__file__).parent)
     except policy_knowledge.InvalidKnowledge:raise HermesError('knowledge_context_invalid') from None
     reference_context=dialogue.size_reference_context(dialogue.sid(user))
-    payload['instructions']+=turn_contract.runtime_context()+reference_context+knowledge
+    import lessons as owner_lessons
+    payload['instructions']+=turn_contract.runtime_context()+reference_context+knowledge+owner_lessons.context(lessons)
     snapshot=json.loads(knowledge.rsplit('\n',1)[-1])
     reference_links=[u for row in snapshot['policies'] for u in row.get('website_reference',{}).get('customer_links',[])]
     model=os.getenv('HERMES_SALES_MODEL_ALIAS','')
@@ -190,3 +191,38 @@ def discover_products(scope):
         return {'reply':summary(report),'stock_options':report,'engine':'criteria-live-inventory','model_called':False}
     except HermesError:raise
     except Exception:raise HermesError('stock_probe_unavailable') from None
+
+
+def final_text(data):
+    """Final assistant text of a /responses result (no tool evidence needed)."""
+    items=data.get('output') if isinstance(data,dict) else None
+    final=[i for i in items or [] if isinstance(i,dict) and i.get('type')=='message' and i.get('role','assistant')=='assistant']
+    content=final[-1].get('content') if final else None
+    if not isinstance(content,list):raise HermesError('invalid_answer')
+    text=''.join(p['text'] for p in content if isinstance(p,dict) and p.get('type')=='output_text' and isinstance(p.get('text'),str))
+    if not text.strip() or len(text)>12000:raise HermesError('invalid_answer')
+    return text
+
+def write_lesson(instructions,text):
+    """One model call that turns owner feedback into a lesson draft (admin only)."""
+    audit()
+    data=request('/responses',{'input':text,'instructions':instructions,'conversation_history':[],'stream':False,'store':False,
+                               '_session_scope':'merly-sales:lesson-writer:'+secrets.token_hex(8),'_request_timeout':40,
+                               **({'model':os.getenv('HERMES_SALES_MODEL_ALIAS')} if os.getenv('HERMES_SALES_MODEL_ALIAS') else {})})
+    if data.get('status')!='completed':raise HermesError('turn_not_completed')
+    return final_text(data)
+
+def replay(messages,lesson_texts):
+    """Re-ask past customer messages in a throwaway conversation with the given
+    lessons, for the owner to compare before/after. Never touches real sessions."""
+    import dialogue
+    user='merly-sales:lesson-test:'+secrets.token_hex(8);out=[]
+    try:
+        for message in messages:
+            try:
+                answer=chat(message,user,'',lessons=lesson_texts)
+                dialogue.record(dialogue.sid(user),message,answer)
+                out.append(answer.get('reply') or '')
+            except HermesError as exc:out.append('[lỗi: '+str(exc)[:40]+']')
+    finally:dialogue.forget(dialogue.sid(user))
+    return out

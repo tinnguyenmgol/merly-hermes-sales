@@ -105,8 +105,82 @@
         if (t.status !== 'ok') { const e = el('div', 'msg err'); e.append(el('i', '', 'Không trả lời được'), document.createTextNode(reasons[t.reason] || t.reason || '')); d.append(e); }
         else { const b = el('div', 'msg bot'); b.append(el('i', '', 'Bot' + (t.shown ? ' · ' + t.shown + ' thẻ sản phẩm' : '')), document.createTextNode(t.reply || '')); d.append(b); }
       }
+      d.append(teachForm(s));
       box.append(d);
     }
+  }
+
+  // ---- Dạy bot: góp ý trên hội thoại thật -> bài học (nguyên tắc) -> chạy thử -> bật
+  async function api(path, body) {
+    const opt = { headers: { Authorization: 'Bearer ' + key }, cache: 'no-store' };
+    if (body) { opt.method = 'POST'; opt.headers['Content-Type'] = 'application/json'; opt.body = JSON.stringify(body); }
+    const r = await fetch('/api/admin/lessons' + path, opt);
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(LESSON_ERRORS[data.error] || data.error || ('mã ' + r.status));
+    return data;
+  }
+  const LESSON_ERRORS = {
+    no_money_or_percent: 'Bài học không chứa số tiền/phần trăm — giá, khuyến mãi, chính sách sửa ở nguồn riêng.',
+    no_links_or_phones: 'Bài học không chứa link hoặc số điện thoại.', text_length: 'Bài học cần 10–500 ký tự.',
+    feedback_length: 'Góp ý cần 5–1000 ký tự.', too_many_active: 'Đã đủ 20 bài học đang bật, hãy tắt bớt.',
+    writer_unavailable: 'AI chưa viết được bài học, thử lại sau.', writer_invalid: 'AI viết bài học chưa đúng dạng, thử góp ý rõ hơn.',
+    conversation_not_found: 'Không tìm thấy đoạn chat (có thể đã quá hạn lưu).', replay_running: 'Đang chạy thử, đợi xong đã.'
+  };
+  function teachForm(session) {
+    const f = el('form', 'teach'); const t = el('textarea'); const b = el('button', '', 'Tạo bài học'); const note = el('small', 'hint', '');
+    t.placeholder = 'Góp ý dạy bot: lẽ ra bot nên làm gì trong đoạn chat này? (viết tự nhiên)'; t.maxLength = 1000; t.rows = 2;
+    f.append(el('b', '', '✍️ Dạy bot'), t, b, note);
+    f.addEventListener('submit', async e => {
+      e.preventDefault(); b.disabled = true; note.textContent = 'AI đang viết bài học…';
+      try { await api('/draft', { session, feedback: t.value }); t.value = ''; note.textContent = 'Đã tạo bài học nháp ở mục "Dạy bot" — chạy thử rồi bật.'; lessons(); $('lessons-box').scrollIntoView({ behavior: 'smooth' }); }
+      catch (err) { note.textContent = err.message; }
+      b.disabled = false;
+    });
+    return f;
+  }
+  let polling = null;
+  async function lessons() {
+    const box = $('lessons'); let d;
+    try { d = await api(''); } catch (err) { box.replaceChildren(el('p', 'empty', 'Chưa tải được: ' + err.message)); return; }
+    box.replaceChildren();
+    if (!d.lessons.length) box.append(el('p', 'empty', 'Chưa có bài học. Mở một đoạn chat bên dưới và góp ý để dạy bot.'));
+    const on = d.lessons.filter(l => l.status === 'active').length;
+    $('lessons-count').textContent = on + '/' + d.max_active + ' bài học đang bật';
+    for (const l of d.lessons) box.append(lessonCard(l));
+    clearTimeout(polling);
+    if (d.lessons.some(l => l.replay_status === 'running')) polling = setTimeout(lessons, 5000);
+  }
+  const STATUS = { draft: 'Nháp', active: 'Đang bật', off: 'Đã tắt' };
+  function lessonCard(l) {
+    const c = el('div', 'lesson ' + l.status);
+    const head = el('div', 'lesson-head'); head.append(el('span', 'badge ' + l.status, STATUS[l.status] || l.status), el('small', '', new Date(l.updated * 1000).toLocaleString('vi-VN')));
+    const text = el('textarea'); text.value = l.instruction; text.maxLength = 500; text.rows = 3;
+    c.append(head, text, el('p', 'hint', 'Góp ý gốc: ' + l.feedback));
+    const row = el('div', 'actions'); const msg = el('small', 'hint', '');
+    const act = (label, fn, cls) => { const b = el('button', cls || '', label); b.type = 'button'; b.addEventListener('click', async () => { b.disabled = true; try { await fn(); lessons(); } catch (err) { msg.textContent = err.message; b.disabled = false; } }); row.append(b); };
+    act('Lưu sửa', () => api('/edit', { id: l.id, instruction: text.value }));
+    act(l.replay_status === 'running' ? 'Đang chạy thử…' : 'Chạy thử', () => api('/replay', { id: l.id }));
+    if (l.status === 'active') act('Tắt', () => api('/status', { id: l.id, status: 'off' }));
+    else act('Bật', () => api('/status', { id: l.id, status: 'active' }), 'primary');
+    act('Xoá', () => confirm('Xoá bài học này?') ? api('/delete', { id: l.id }) : Promise.resolve(), 'danger');
+    c.append(row, msg);
+    if (l.status !== 'active' && l.replay_status !== 'done') c.append(el('p', 'hint', 'Nên bấm "Chạy thử" để xem bot trả lời lại các đoạn chat cũ trước khi bật.'));
+    if (l.replay_status === 'failed') c.append(el('p', 'warn', 'Chạy thử lỗi, thử lại sau.'));
+    if (l.replay_status === 'done' && Array.isArray(l.replay)) {
+      const det = el('details'); det.append(el('summary', '', 'Kết quả chạy thử (' + l.replay.length + ' đoạn chat)'));
+      l.replay.forEach((conv, i) => {
+        det.append(el('h4', '', i === 0 ? 'Đoạn chat được góp ý' : 'Đoạn chat khác #' + i));
+        for (const t of conv) {
+          const u = el('div', 'msg user'); u.append(el('i', '', 'Khách'), document.createTextNode(t.message || '')); det.append(u);
+          const pair = el('div', 'compare');
+          const b0 = el('div', 'msg before'); b0.append(el('i', '', 'Trước'), document.createTextNode(t.before || '—'));
+          const b1 = el('div', 'msg bot'); b1.append(el('i', '', 'Sau khi học'), document.createTextNode(t.after || '—'));
+          pair.append(b0, b1); det.append(pair);
+        }
+      });
+      c.append(det);
+    }
+    return c;
   }
 
   async function load() {
@@ -127,6 +201,7 @@
     bars('models', d.models); bars('outcomes', d.outcomes); bars('topics', d.policy_topics); bars('failures', d.failure_reasons, { warn: true }); bars('incomplete', d.incomplete_reasons, { warn: true });
     chats('review', d.review_sessions, d.conversations || {}, d.reasons || {});
     chats('recent', d.recent_sessions, d.conversations || {}, d.reasons || {});
+    lessons();
     $('footer').textContent = (d.no_data ? 'Chưa có lượt chat nào được ghi. ' : '') + 'Số điện thoại, email và dãy số dài đã được che. Dữ liệu tự xoá sau ' + (d.retention_days || 30) + ' ngày.';
     status('Cập nhật lúc ' + new Date().toLocaleTimeString('vi-VN'));
   }
