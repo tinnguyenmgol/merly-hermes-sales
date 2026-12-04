@@ -98,9 +98,7 @@ def test_malformed_sales_soul_markers_fail_without_write(tmp_path):
     with pytest.raises(RuntimeError,match='markers'):run_sales.ensure_customer_policy_prompt(tmp_path)
     assert p.read_bytes()==before
 
-def test_store_address_names_nearest_branch_by_district():
+def test_store_address_has_wards_and_no_guessed_distances():
     row=tools.get_policy({'topic':'store_address'})
     assert row['status']=='approved' and row['sources'][0]['effective_date']=='2026-12-04'
-    text=row['text']
-    near_lbb=text.split('Gần 561 Lũy Bán Bích:')[1].split('.')[0]+text.split('Gần 561 Lũy Bán Bích:')[1].split('Gần 876')[0]
-    assert 'Q.11' in near_lbb and 'Tân Phú' in near_lbb and 'P. Nhiêu Lộc' in text and 'không hỏi lại phường' in text
+    assert 'P. Nhiêu Lộc' in row['text'] and 'P. Phú Thạnh' in row['text'] and 'Q.11' not in row['text']
