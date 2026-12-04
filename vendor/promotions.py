@@ -40,7 +40,7 @@ def date(v):
     if d.tzinfo is None:raise ValueError()
     return d.astimezone(timezone.utc)
 
-def summary(row,resource,identity,now):
+def summary(row,resource,identity,now,hint=None):
     if not isinstance(row,dict) or type(row.get('id')) is not int or row['id']!=identity:raise ValueError()
     if row.get('status')!='enabled':return None
     start=date(row.get('starts_at'));end=date(row.get('ends_at'))
@@ -61,6 +61,7 @@ def summary(row,resource,identity,now):
         if value!=value.to_integral_value():raise ValueError()
         benefit=('Giảm ' if kind=='fixed_amount' else 'Đồng giá ')+f'{int(value):,}'.replace(',','.')+'đ'
     elif kind=='shipping':benefit='Ưu đãi phí vận chuyển'
+    elif hint:benefit=web_benefit(hint)
     else:raise ValueError()
     label=row.get('code' if resource=='discounts' else 'name')
     if not isinstance(label,str) or not label.strip() or len(label)>160 or re.search(r'[<>\x00-\x1f]',label):raise ValueError()
@@ -195,9 +196,29 @@ def storefront():
     shown={'promotions':{},'discounts':{}}
     for r in rows:
         if not isinstance(r,dict) or not isinstance(r.get('ispromotion'),bool) or not isinstance(r.get('code'),str) or not r['code'].strip():continue
-        item=shown['promotions' if r['ispromotion'] else 'discounts'].setdefault(key(r['code']),{'name':r['code'].strip(),'starts':set()})
+        item=shown['promotions' if r['ispromotion'] else 'discounts'].setdefault(key(r['code']),{'name':r['code'].strip(),'starts':set(),'offers':[]})
         if _minute(r.get('startdate')):item['starts'].add(_minute(r.get('startdate')))
+        item['offers'].append({'start':_minute(r.get('startdate')),**{k:r.get(k) for k in ('savings','take_type','discount_type')}})
     return shown
+
+def web_benefit(hint):
+    """Benefit text from the website row: take_type 2 = %, 1 = đồng;
+    discount_type 3 = shipping, 4 = same price (Display Promotion app rules)."""
+    value=number(hint.get('savings'));take=hint.get('take_type');kind=hint.get('discount_type')
+    if kind==3:return 'Ưu đãi phí vận chuyển'
+    if take==2 and kind!=4:
+        if not 0<value<=100:raise ValueError()
+        return f'Giảm {value.normalize():f}%'
+    if take==1:
+        if value<=0 or value!=value.to_integral_value():raise ValueError()
+        return ('Đồng giá ' if kind==4 else 'Giảm ')+f'{int(value):,}'.replace(',','.')+'đ'
+    raise ValueError()
+
+def _hint(shown,resource,row):
+    item=(shown or {}).get(resource,{}).get(key(row.get('name') if resource=='promotions' else row.get('code')))
+    if not item or not item.get('offers'):return None
+    start=_minute(row.get('starts_at'))
+    return next((o for o in item['offers'] if o['start'] and o['start']==start),item['offers'][0])
 
 def _code(name):
     rows=h.get('discounts',{'code':name}).get('discounts') or []
@@ -226,7 +247,7 @@ def decide(resource,row,now,shown=None):
     if shown is None:return False,'chưa đọc được danh sách đang hiển thị trên website',None
     if key(name) not in shown[resource]:return False,'không bật "Hiển thị trên website"',None
     if row.get('status')!='enabled':return False,'đang tắt',None
-    try:item=summary(row,resource,row['id'],now)
+    try:item=summary(row,resource,row['id'],now,_hint(shown,resource,row))
     except (ValueError,TypeError,KeyError):return False,'loại ưu đãi bot chưa đọc được (quà tặng, combo…)',None
     if not item:
         start=date(row.get('starts_at'));end=date(row.get('ends_at'))
