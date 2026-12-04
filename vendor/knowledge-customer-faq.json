@@ -13,9 +13,9 @@
     "product_links": "Gửi đúng link sản phẩm trên https://merlyshoes.com do công cụ sản phẩm trả về. Không chỉ yêu cầu khách tự tìm, không đoán đường dẫn từ tên/ID và không thay bằng trang nội bộ.",
     "customer_support": "Merly tiếp nhận và kiểm tra vấn đề theo chính sách. Có thể cung cấp mã đơn và mô tả vấn đề; không gửi mật khẩu hay thông tin thanh toán nhạy cảm. Không hứa giảm thêm, bồi thường, đổi mới hoặc hoàn tiền khi chưa xác minh. Đổi size/bảo hành: https://care.merlyshoes.com Hotline/Zalo Merly: 0908 190 856; chỉ cung cấp khi phù hợp với nhu cầu hỗ trợ.",
     "store_hours": "Giờ hoạt động: 09:30 – 21:30, Thứ Hai đến Chủ Nhật. Nếu có thông báo vận hành mới hơn đã được xác minh thì ưu tiên thông báo mới.",
-    "store_address": "Địa chỉ cửa hàng được cung cấp: 876 Trường Sa, TP.HCM; 561 Lũy Bán Bích, TP.HCM. Tài liệu không nêu phường/quận; không tự bổ sung địa giới hoặc suy đoán chi nhánh ở một khu vực khác."
+    "store_address": "Merly có 2 cửa hàng tại TP.HCM: (1) 876 Trường Sa, P. Nhiêu Lộc (Q.3 cũ); (2) 561 Lũy Bán Bích, P. Phú Thạnh (Q. Tân Phú cũ). Hotline/Zalo: 0908 190 856. Giờ mở cửa xem store_hours. Khi khách nói quận/khu vực đang ở, trả lời ngay chi nhánh gần hơn theo bảng sau (khoảng cách ước lượng, giao thông thực tế có thể khác), không hỏi lại phường: Gần 561 Lũy Bán Bích: Tân Phú, Bình Tân, Q.6, Q.11, Q.8, Bình Chánh, Hóc Môn, Củ Chi. Gần 876 Trường Sa: Q.1, Q.3, Q.4, Q.7, Q.10, Phú Nhuận, Bình Thạnh, Gò Vấp, Thủ Đức (Q.2, Q.9 cũ), Nhà Bè, Cần Giờ. Tùy khu vực (nêu cả 2, hỏi thêm đường/khu nếu khách muốn chính xác): Q.5 (hai nơi xa tương đương); Tân Bình (khu sân bay/Cộng Hòa/Hoàng Văn Thụ gần Trường Sa, khu Âu Cơ/Lạc Long Quân/Bàu Cát gần Lũy Bán Bích); Q.12. Khách ở tỉnh khác: gợi ý đặt online giao tận nơi. Có thể đề nghị kiểm tra mẫu/size còn ở đúng chi nhánh đó trước khi khách ghé."
   },
-  "revision": 3,
+  "revision": 4,
   "sources": [
     {
       "file": "01_MERLY_CHINH_SACH_BAN_HANG.md",
@@ -158,9 +158,9 @@
     ],
     "store_address": [
       {
-        "file": "01_MERLY_CHINH_SACH_BAN_HANG.md",
-        "version": "1.1",
-        "effective_date": "2026-09-21"
+        "file": "WEBSITE_STORE_BANNER_AND_NEAREST_STORE_GUIDE",
+        "version": "1.0",
+        "effective_date": "2026-12-04"
       }
     ]
   }
