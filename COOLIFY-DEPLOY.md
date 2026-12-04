@@ -91,5 +91,6 @@ products (by product, variant or collection). Stock cards show the program
   field and most are personal codes, so leave it unset.)
 - `--inspect` prints, for every program, whether the bot reads it and why not
   (off, expired, gift/combo type, time-window only, customer group only, not on
-  web). To hide a program the bot would read, put its id in
-  `MERLY_PROMOTION_HIDE` (comma-separated).
+  web).
+- `--find-display-flag` compares programs/codes shown vs not shown on the
+  website (admin "Hiển thị" toggle) and prints the API field that separates them.

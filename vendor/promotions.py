@@ -166,14 +166,9 @@ def scope(row):
 def _date_vn(d):
     return d.astimezone(timezone.utc).strftime('%d/%m/%Y') if d else None
 
-def hidden_ids():
-    import os
-    return {int(x) for x in re.findall(r'\d{1,16}',os.getenv('MERLY_PROMOTION_HIDE',''))}
-
 def decide(resource,row,now,flag=''):
     """(reads, reason, summary) for one Haravan program/code — the same rule the
     bot uses, so `--inspect` shows the owner exactly what will be said."""
-    if row.get('id') in hidden_ids():return False,'chủ shop ẩn (MERLY_PROMOTION_HIDE)',None
     if resource=='discounts' and not (flag and row.get(flag) is True):return False,'mã giảm giá: không có cờ hiển thị trên website',None
     if row.get('status')!='enabled':return False,'đang tắt',None
     try:item=summary(row,resource,row['id'],now)
@@ -276,9 +271,50 @@ def inspect():
         print(json.dumps({'ma_giam_gia':len(codes),'bot_doc':len(shown),'ghi_chu':'Haravan không có cờ "hiển thị trên website" cho mã; bot không đọc mã nào.' if not flag else 'Cờ: '+flag},ensure_ascii=False))
     except h.HaravanError as e:print(json.dumps({'resource':'discounts','error':str(e)}))
 
+# Known examples from the Haravan admin "Hiển thị" column (2026-12-04), used
+# only by --find-display-flag to discover which API field carries that toggle.
+SHOWN_EXAMPLES={'promotions':[1088439486,1088439478],'discounts':['MER20NEW','NEWML','MERFSH','DN50SHIP']}
+HIDDEN_EXAMPLES={'promotions':[1088310604],'discounts':['SNT12260908686091']}
+SKIP_KEYS={'id','code','name','title','created_at','updated_at','starts_at','ends_at','times_used','first_name','last_name','create_user'}
+
+def _detail(resource,ref):
+    if resource=='discounts' and isinstance(ref,str):
+        rows=h.get('discounts',{'code':ref}).get('discounts') or []
+        row=next((r for r in rows if isinstance(r,dict) and str(r.get('code','')).lower()==ref.lower()),None)
+        if not row:return None
+        ref=row['id']
+    body=h.get(resource+'/'+str(ref),{})
+    return body.get('promotion' if resource=='promotions' else 'discount')
+
+def _flat(row,prefix=''):
+    out={}
+    for k,v in (row or {}).items():
+        if k in SKIP_KEYS:continue
+        if isinstance(v,dict):out.update(_flat(v,prefix+k+'.'))
+        elif isinstance(v,list):out[prefix+k]='list[%d]'%len(v)
+        else:out[prefix+k]=v if not isinstance(v,str) else v[:40]
+    return out
+
+def find_display_flag():
+    """Compare rows shown on the website with rows not shown; print the fields
+    whose value separates the two groups (the 'Hiển thị' toggle)."""
+    for resource in ('promotions','discounts'):
+        shown=[_flat(_detail(resource,r)) for r in SHOWN_EXAMPLES[resource]]
+        hidden=[_flat(_detail(resource,r)) for r in HIDDEN_EXAMPLES[resource]]
+        shown=[r for r in shown if r];hidden=[r for r in hidden if r]
+        keys=sorted(set().union(*shown,*hidden)) if shown or hidden else []
+        candidates=[]
+        for k in keys:
+            a={json.dumps(r.get(k,'<thiếu>'),ensure_ascii=False) for r in shown}
+            b={json.dumps(r.get(k,'<thiếu>'),ensure_ascii=False) for r in hidden}
+            if len(a)==1 and len(b)==1 and a!=b:candidates.append({'truong':k,'khi_hien_thi':a.pop(),'khi_an':b.pop()})
+        print(json.dumps({'resource':resource,'doc_duoc':{'hien_thi':len(shown),'an':len(hidden)},'truong_tach_duoc':candidates},ensure_ascii=False))
+        print(json.dumps({'resource':resource,'tat_ca_truong':keys},ensure_ascii=False))
+
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description='Operator-only GET permission probe; no coupon/name/customer fields are printed.')
-    parser.add_argument('--probe',action='store_true');parser.add_argument('--inspect',action='store_true');args=parser.parse_args()
+    parser.add_argument('--probe',action='store_true');parser.add_argument('--inspect',action='store_true');parser.add_argument('--find-display-flag',action='store_true');args=parser.parse_args()
+    if args.find_display_flag:find_display_flag();raise SystemExit(0)
     if args.inspect:inspect();raise SystemExit(0)
     if not args.probe:parser.error('Use --probe or --inspect in the app terminal.')
     failed=False
