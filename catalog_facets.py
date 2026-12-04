@@ -23,6 +23,7 @@ NEAR={
  'xam':{'xam','grey','gray','ghi'},
  'tim':{'tim','purple','violet','lavender'},
  'cam':{'cam','orange'},
+ 'da':{'nude','be','kem','beige','skin'},  # "màu da": skin tone; bare "da" is often leather
 }
 
 def family(requested):
@@ -38,6 +39,7 @@ def color_matches(requested,actual):
     if key is None:return False
     found=set(words(actual))
     if key=='vang' and 'ruou' in found:return False  # rượu vang is a red
+    if key=='da' and (found=={'da'} or found=={'mau','da'}):return True
     return bool(found&NEAR[key])
 
 TOE=(('Hở mũi',r'\b(?:ho mui|sandal|sandals|xang dan|peep ?toe|dep)\b'),

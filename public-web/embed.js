@@ -10,7 +10,7 @@
   const id='merly-chat-widget';
   if(document.getElementById(id))return;
   const CHAT=(()=>{try{return new URL(document.currentScript.src).origin;}catch{return new URL('https://chat.merlyshoes.com/').origin;}})();
-  const TEASER_KEY='merly-chat-teaser-seen',TEASER_DELAY=8000;
+  const TEASER_KEY='merly-chat-teaser-seen',TEASER_DELAY=8000,TEASER_SHOW=12000;
   function productModel(){
     if(!/^\/products\//.test(location.pathname))return '';
     const h1=document.querySelector('h1');const text=h1?h1.textContent:document.title;
@@ -23,7 +23,7 @@
     const root=host.attachShadow({mode:'open'});
     const style=document.createElement('style');
     style.textContent=`
-      :host{position:fixed;right:14px;bottom:calc(var(--merly-bottom,16px) + env(safe-area-inset-bottom,0px));z-index:2147483000;font-family:system-ui,-apple-system,sans-serif}
+      :host{position:fixed;right:14px;bottom:calc(var(--merly-bottom,16px) + env(safe-area-inset-bottom,0px));z-index:var(--merly-z,999);font-family:system-ui,-apple-system,sans-serif}
       .launch{display:flex;justify-content:flex-end}
       button.open{position:relative;display:flex;align-items:center;gap:9px;height:52px;padding:0 18px 0 8px;border:2px solid #8a5a3c;border-radius:999px;background:#fffaf4;color:#4a2e20;cursor:pointer;box-shadow:0 8px 26px rgba(40,22,14,.35);font:700 15px/1.1 system-ui,-apple-system,sans-serif;-webkit-tap-highlight-color:transparent;transition:transform .15s,box-shadow .15s}
       button.open:focus-visible{outline:3px solid #c98b5e;outline-offset:3px}
@@ -81,6 +81,10 @@
         panel.append(frame);
       }
       panel.hidden=!open;setLabel(open);button.setAttribute('aria-expanded',String(open));button.classList.remove('pulse');
+      // Closed, the launcher sits below the shop's own popups (cart, menu,
+      // image zoom); only the open chat panel goes on top of the page.
+      host.style.setProperty('--merly-z',open?'2147483000':'999');
+      if(open)host.style.visibility='';
     }
     button.addEventListener('click',()=>toggle(panel.hidden,'button'));
     teaser.addEventListener('click',e=>{if(e.target===close)return;toggle(true,'teaser');});
@@ -89,7 +93,40 @@
     root.addEventListener('keydown',event=>{if(event.key==='Escape'){teaser.hidden=true;toggle(false);button.focus();}});
     root.append(style,panel,teaser,launch);document.body.append(host);
     let shown=false;try{shown=sessionStorage.getItem(TEASER_KEY)==='1';}catch{shown=true;}
-    if(!shown)setTimeout(()=>{if(panel.hidden)teaser.hidden=false;},TEASER_DELAY);
+    // The greeting bubble must never stand between a shopper and checkout:
+    // skipped when the cart already has items, hidden as soon as the shopper
+    // uses the shop's own buy/cart buttons, and gone after a few seconds.
+    function hideTeaser(){if(!teaser.hidden){teaser.hidden=true;seenTeaser();}}
+    async function cartHasItems(){
+      try{const c=await (await fetch('/cart.js',{credentials:'same-origin',cache:'no-store'})).json();return Number.isSafeInteger(c.item_count)&&c.item_count>0;}catch{return false;}
+    }
+    if(!shown)setTimeout(async()=>{
+      if(!panel.hidden||await cartHasItems()||overlayOpen())return;
+      teaser.hidden=false;setTimeout(hideTeaser,TEASER_SHOW);
+    },TEASER_DELAY);
+    document.addEventListener('click',event=>{
+      const el=event.target&&event.target.closest?event.target.closest('button,a,input[type=submit]'):null;if(!el||host.contains(el))return;
+      const text=(el.textContent||el.value||'').toLowerCase(),href=el.getAttribute('href')||'';
+      if(/thêm vào giỏ|mua ngay|thanh toán|giỏ hàng|add to cart|checkout/.test(text)||/\/(cart|checkout)/.test(href))hideTeaser();
+    },true);
+    // Shop popups (cart drawer, mobile menu, zoom) cover the middle of the
+    // screen with a fixed layer; while one is open the closed launcher steps
+    // aside so it never covers that popup's buttons.
+    function overlayOpen(){
+      const el0=document.elementFromPoint(innerWidth/2,innerHeight/2);
+      for(let el=el0;el&&el!==document.body&&el!==document.documentElement;el=el.parentElement){
+        if(el===host)return false;
+        const css=getComputedStyle(el);
+        if(css.position==='fixed'&&el.getBoundingClientRect().width>=innerWidth*0.6)return true;
+      }
+      return false;
+    }
+    setInterval(()=>{
+      if(document.hidden||!panel.hidden)return;
+      const covered=overlayOpen();
+      host.style.visibility=covered?'hidden':'';
+      if(covered)hideTeaser();
+    },600);
 
     // Requests from the chat iframe. Only our own frame and origin; fixed actions only.
     function reply(msg){if(frame)frame.contentWindow.postMessage(msg,CHAT);}

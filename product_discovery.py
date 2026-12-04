@@ -5,7 +5,7 @@ from media_urls import picture,safe_image
 from datetime import datetime,timezone
 KEYS=('query','collection','model_code','size','color','heel_cm','category','occasion')
 MAX_PRODUCTS=catalog_query.MAX_SCAN_PRODUCTS;MAX_VARIANTS=80;BATCH=10;SECONDS=15
-LIST_TARGET=12;WIDEN_BELOW=3;HEEL_TOLERANCE=1;PARALLEL=4
+LIST_TARGET=12;WIDEN_BELOW=3;HEEL_TOLERANCE=1;PARALLEL=2
 
 def criteria(data):
     from product_measurements import search_scope
