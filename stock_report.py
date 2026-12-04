@@ -42,7 +42,22 @@ def clean_variant(row,size):
     result['image_url']=safe_image(row.get('image_url'))
     result['image_scope']='variant' if row.get('image_scope')=='variant' else 'product'
     if isinstance(row.get('title'),str) and len(row['title'])<=500:result['title']=row['title']
+    offers=clean_offers(row.get('offers'))
+    if offers:result['offers']=offers
     return result
+
+BENEFIT=re.compile(r'(?:Giảm [0-9]{1,3}(?:\.[0-9]+)?%|Giảm [0-9.]{1,15}đ|Đồng giá [0-9.]{1,15}đ|Ưu đãi phí vận chuyển)')
+def clean_offers(value):
+    """Website programs attached to a row; malformed entries are dropped."""
+    out=[]
+    for o in value[:3] if isinstance(value,list) else []:
+        if not isinstance(o,dict):continue
+        label,benefit,ends=o.get('label'),o.get('benefit'),o.get('ends_on')
+        if not isinstance(label,str) or not 1<=len(label)<=120 or re.search(r'[<>\x00-\x1f]|https?:',label):continue
+        if not isinstance(benefit,str) or not BENEFIT.fullmatch(benefit):continue
+        if ends is not None and (not isinstance(ends,str) or not re.fullmatch(r'[0-3][0-9]/[01][0-9]/20[0-9]{2}',ends)):continue
+        out.append({'label':label,'benefit':benefit,'ends_on':ends})
+    return out
 
 def validate(report,request_id,args,turn_started=None):
     if isinstance(report,dict) and report.get('schema')=='merly-product-discovery-v1':

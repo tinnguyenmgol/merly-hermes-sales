@@ -75,6 +75,13 @@
       b.addEventListener('click',()=>{if(busy||!csrf)return;event('quick_reply');box.remove();$('message').value=o;controls();$('chat').requestSubmit();});box.append(b);}
     $('conversation').append(box);if(box.scrollIntoView)box.scrollIntoView({block:'nearest',behavior:'smooth'});
   }
+  // Website program covering this product (read from Haravan by the server).
+  function offerBadge(card,row){
+    const o=Array.isArray(row.offers)?row.offers.find(x=>x&&typeof x.benefit==='string'&&typeof x.label==='string'):null;if(!o)return;
+    const p=document.createElement('p');p.className='offer';
+    p.textContent='🎁 '+o.benefit+' · '+o.label.slice(0,60)+(typeof o.ends_on==='string'?' · đến '+o.ends_on.slice(0,5):'');
+    card.append(p);
+  }
   function controls() { $('send').disabled = busy || !csrf || !$('message').value.trim(); }
   function turn(kind,text,links=[]) { const node=document.createElement('div');node.className='turn '+kind;if(kind==='assistant'&&window.MerlyLinks)window.MerlyLinks.append(node,text,links);else node.textContent=text;$('conversation').append(node); }
   function stock(report) {
@@ -93,6 +100,7 @@
       if(typeof row.title==='string'){const product=document.createElement('p');product.textContent=shortTitle(row.title);product.title=row.title;card.append(product);}
       const name=document.createElement('strong');name.textContent=(row.color||'Màu đang cập nhật')+' · size '+row.size;card.append(name);
       const info=document.createElement('p');info.textContent=(Number.isSafeInteger(row.price_vnd)?row.price_vnd.toLocaleString('vi-VN')+'đ':'Giá đang cập nhật')+' · '+(row.available===true?'Còn hàng':row.available===false?'Hết hàng':'Chưa kiểm tra được tồn');card.append(info);
+      offerBadge(card,row);
       for(const loc of row.locations||[])if(loc.available>0){const p=document.createElement('p');p.textContent=loc.name+': '+loc.available+' đôi';card.append(p);}
       cartButton(card,row);
       if(typeof row.product_url==='string' && /^https:\/\/merlyshoes\.com\/products\/[A-Za-z0-9_-]+$/.test(row.product_url)){const link=document.createElement('a');link.textContent='Xem và đặt hàng';link.href=row.product_url;link.target='_blank';link.rel='noopener noreferrer';card.append(link);}
@@ -141,7 +149,7 @@
       if(window.MerlyMedia)window.MerlyMedia.append(card,row);
       const title=document.createElement('strong');title.textContent=typeof row.title==='string'?shortTitle(row.title):'Mẫu em vừa tra';card.append(title);
       const p=document.createElement('p');p.textContent=(row.color||'Màu đang cập nhật')+' · size '+(row.size||'?')+' · '+(Number.isSafeInteger(row.price_vnd)?row.price_vnd.toLocaleString('vi-VN')+'đ':'Giá đang cập nhật');card.append(p);
-      const status=document.createElement('p');status.textContent=row.available===true?'Còn hàng':row.available===false?'Không đủ số lượng chị cần':'Chưa kiểm tra được tồn';card.append(status);
+      const status=document.createElement('p');status.textContent=row.available===true?'Còn hàng':row.available===false?'Không đủ số lượng chị cần':'Chưa kiểm tra được tồn';card.append(status);offerBadge(card,row);
       cartButton(card,row);
       if(typeof row.product_url==='string'&&/^https:\/\/merlyshoes\.com\/products\/[A-Za-z0-9_-]+$/.test(row.product_url)){const a=document.createElement('a');a.href=row.product_url;a.textContent='Xem và đặt hàng';a.target='_blank';a.rel='noopener noreferrer';card.append(a);}
       $('conversation').append(card);

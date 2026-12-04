@@ -152,7 +152,8 @@ def _lookup(data,tools,deadline):
     report['coverage']['catalog_matches']=len(report['products'])+report['coverage']['omitted_products']
     if report.get('collection_evidence'):
         report['collection_evidence']={**report['collection_evidence'],'product_ids':[p['product_id'] for p in report['products']]}
-    report['variants']=records
+    import promotions
+    report['variants']=promotions.attach(records)
     if type(report['catalog_age_seconds']) in (int,float) and math.isfinite(report['catalog_age_seconds']):
         report['catalog_age_seconds']+=max(0,time.monotonic()-began)
     positive=sum(r['known_available']>0 for r in records)

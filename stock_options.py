@@ -1,5 +1,6 @@
-import re
 """Read-only bounded live inventory sweep for a model/size; no LLM selection."""
+import re
+import promotions
 import time
 from media_urls import picture
 from datetime import datetime,timezone
@@ -66,7 +67,7 @@ def lookup(data,tools):
         except tools.h.HaravanError as exc:
             report['issues'].append(issue(exc,'inventory'));continue
     age=status.get('age_seconds');fresh=status.get('ready') is True and type(age) in (int,float) and 0<=age<=300
-    report['variants']=records
+    report['variants']=promotions.attach(records)
     # Sizes this model is sold in (any stock), so a size it never had gets a
     # useful answer ("mẫu này có size 35–42") instead of a dead end.
     if candidates:report['model_sizes']=sorted(offered)

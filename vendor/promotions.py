@@ -117,10 +117,140 @@ def respond(message,state):
     lines.append('Em chưa xác nhận áp dụng cho mẫu/đơn của anh/chị, lượt dùng còn lại, cộng dồn hoặc giá sau ưu đãi. Cần đối chiếu sản phẩm, giỏ hàng và điều kiện tại thanh toán/nhân viên; không tự cộng các ưu đãi trên.')
     return '\n'.join(lines)
 
+# --- Monthly website programs -------------------------------------------
+# Owner rule (2026-12): the bot reads every program that is running now on the
+# website channel. Discount CODES are read only when Haravan marks them as
+# shown on the website; that flag's field name is set by the operator in
+# MERLY_DISCOUNT_WEB_FIELD (unset = no codes), after `--inspect` shows it.
+INDEX_TTL=300;INDEX_LOCK=threading.Lock();INDEX={'ts':0,'offers':None,'building':False}
+LIST_PAGES=5;MEMBER_PAGES=20;VARIANT_LOOKUPS=40
+COPY_PREFIX=re.compile(r'^\s*b[aả]n sao (?:t[aạ]o )?t[uừ]\s+',re.I)
+
+def clean_label(label):
+    text=COPY_PREFIX.sub('',label).strip()
+    return text[:1].upper()+text[1:] if text else label
+
+def _list(resource):
+    rows=[]
+    for page in range(1,LIST_PAGES+1):
+        body=h.get(resource,{'limit':50,'page':page})
+        batch=body.get(resource)
+        if not isinstance(batch,list):raise h.HaravanError('invalid_promotion_list')
+        rows.extend(r for r in batch if isinstance(r,dict) and type(r.get('id')) is int)
+        if len(batch)<50:break
+    return rows
+
+def _ids(value):
+    return {v for v in value if type(v) is int and 0<v<10**16} if isinstance(value,list) else set()
+
+def scope(row):
+    """Product ids the program covers, or None when it covers every product."""
+    products=_ids(row.get('entitled_product_ids'));variants=_ids(row.get('entitled_variant_ids'));collections=_ids(row.get('entitled_collection_ids'))
+    for v in row.get('variants') or []:
+        if isinstance(v,dict) and type(v.get('product_id')) is int:products.add(v['product_id'])
+    if row.get('applies_to_resource')=='product' and type(row.get('applies_to_id')) is int:products.add(row['applies_to_id'])
+    if row.get('applies_to_resource')=='collection' and type(row.get('applies_to_id')) is int:collections.add(row['applies_to_id'])
+    if not (products or variants or collections) and row.get('products_selection') in (None,'all') and row.get('applies_to_resource') in (None,''):return None
+    for vid in sorted(variants)[:VARIANT_LOOKUPS]:
+        variant=h.get('variants/'+str(vid),{}).get('variant')
+        if isinstance(variant,dict) and type(variant.get('product_id')) is int:products.add(variant['product_id'])
+    for cid in sorted(collections):
+        for page in range(1,MEMBER_PAGES+1):
+            batch=h.get('products',{'collection_id':cid,'fields':'id','limit':50,'page':page}).get('products')
+            if not isinstance(batch,list):raise h.HaravanError('invalid_collection_page')
+            products|={p['id'] for p in batch if isinstance(p,dict) and type(p.get('id')) is int}
+            if len(batch)<50:break
+    if not products:raise ValueError('empty_scope')
+    return products
+
+def _date_vn(d):
+    return d.astimezone(timezone.utc).strftime('%d/%m/%Y') if d else None
+
+def build(now=None):
+    import os
+    now=now or datetime.now(timezone.utc);offers=[];seen=set()
+    flag=os.getenv('MERLY_DISCOUNT_WEB_FIELD','').strip()
+    sources=[('promotions',r) for r in _list('promotions')]
+    if flag:sources+=[('discounts',r) for r in _list('discounts') if r.get(flag) is True]
+    for resource,row in sources:
+        try:
+            item=summary(row,resource,row['id'],now)
+            if not item:continue
+            covered=scope(row)
+        except (ValueError,TypeError,KeyError,h.HaravanError):continue
+        label=clean_label(item['label'])
+        key=(label.lower(),item['benefit'],None if covered is None else frozenset(covered))
+        if key in seen:continue
+        seen.add(key)
+        end=date(row.get('ends_at'))
+        notes=[n for n in item['notes'] if not n.startswith('Mốc kết thúc') and not n.startswith('Giới hạn sản phẩm')]
+        offers.append({'label':label[:120],'benefit':item['benefit'],'ends_on':_date_vn(end),'kind':'code' if resource=='discounts' else 'program',
+                       **({'code':row['code']} if resource=='discounts' and isinstance(row.get('code'),str) else {}),
+                       'notes':notes,'all_products':covered is None,'product_ids':covered})
+    return offers
+
+def _refresh():
+    try:
+        offers=build()
+        with INDEX_LOCK:INDEX.update(ts=time.monotonic(),offers=offers,building=False,error=False)
+    except (h.HaravanError,ValueError,TypeError,KeyError):
+        with INDEX_LOCK:INDEX.update(ts=time.monotonic(),building=False,error=True)
+
+def current(wait=0):
+    """Cached offers (None if never loaded). Stale data triggers one background
+    refresh; `wait` seconds lets a tool call wait for the first load."""
+    with INDEX_LOCK:
+        fresh=time.monotonic()-INDEX['ts']<INDEX_TTL
+        start=not fresh and not INDEX['building']
+        if start:INDEX['building']=True
+    if start:threading.Thread(target=_refresh,daemon=True).start()
+    deadline=time.monotonic()+wait
+    while wait and INDEX['offers'] is None and INDEX['building'] and time.monotonic()<deadline:time.sleep(0.1)
+    return INDEX['offers']
+
+def public(offer):
+    """What the AI and the page may see about one offer (no product id dump)."""
+    out={k:offer[k] for k in ('label','benefit','ends_on','kind','notes') if k in offer}
+    if offer.get('code'):out['code']=offer['code']
+    out['applies_to']='mọi sản phẩm' if offer['all_products'] else f"{len(offer['product_ids'])} sản phẩm"
+    return out
+
+def for_product(product_id,limit=2):
+    offers=current() or []
+    hit=[o for o in offers if o['all_products'] or product_id in o['product_ids']]
+    # Product-specific programs first: they are the reason to buy this model now.
+    hit.sort(key=lambda o:(o['all_products'],))
+    return [{'label':o['label'],'benefit':o['benefit'],'ends_on':o['ends_on']} for o in hit[:limit]]
+
+def enabled():
+    import os
+    return os.getenv('MERLY_PROMOTIONS_ENABLED','1')=='1' and bool(os.getenv('HARAVAN_ACCESS_TOKEN','').strip())
+
+def attach(rows):
+    """Add matching programs to stock rows (cached index only, never blocks)."""
+    if not enabled() or current() is None:return rows
+    for row in rows if isinstance(rows,list) else []:
+        if isinstance(row,dict) and type(row.get('product_id')) is int:
+            found=for_product(row['product_id'])
+            if found:row['offers']=found
+    return rows
+
+def inspect():
+    """Operator view: which programs/codes exist and which boolean fields codes
+    carry, to find the 'shown on website' flag. Prints to the operator only."""
+    for resource in ('promotions','discounts'):
+        try:rows=_list(resource)
+        except h.HaravanError as e:print(json.dumps({'resource':resource,'error':str(e)}));continue
+        for r in rows[:60]:
+            flags={k:v for k,v in r.items() if type(v) is bool}
+            print(json.dumps({'resource':resource,'id':r.get('id'),'name':r.get('name') or r.get('code'),'status':r.get('status'),
+                              'starts_at':r.get('starts_at'),'ends_at':r.get('ends_at'),'boolean_fields':flags},ensure_ascii=False))
+
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description='Operator-only GET permission probe; no coupon/name/customer fields are printed.')
-    parser.add_argument('--probe',action='store_true');args=parser.parse_args()
-    if not args.probe:parser.error('Use --probe in the app terminal; public IDs require separate approval.')
+    parser.add_argument('--probe',action='store_true');parser.add_argument('--inspect',action='store_true');args=parser.parse_args()
+    if args.inspect:inspect();raise SystemExit(0)
+    if not args.probe:parser.error('Use --probe or --inspect in the app terminal.')
     failed=False
     for resource in ('promotions','discounts'):
         try:
