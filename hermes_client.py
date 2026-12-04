@@ -76,6 +76,16 @@ def audit():
     except AuditError:raise HermesError('sales_runtime_attestation_required') from None
     return True
 
+def add_usage(spent,data):
+    """Add one /responses call's token usage (Hermes sums every model call of
+    the run, tool loops included) to the turn total."""
+    usage=data.get('usage') if isinstance(data,dict) else None
+    spent['calls']+=1
+    if not isinstance(usage,dict):spent['missing']+=1;return
+    for key in ('input_tokens','output_tokens'):
+        value=usage.get(key)
+        if type(value) is int and 0<=value<10**9:spent[key]+=value
+
 def chat(message,user,previous_response_id='',advise=False):
     """One native agent run; explicit delivered history, not hidden response chains.
     previous_response_id is a compatibility/diagnostic argument, never replayed:
@@ -100,9 +110,16 @@ def chat(message,user,previous_response_id='',advise=False):
     model=os.getenv('HERMES_SALES_MODEL_ALIAS','')
     if model:payload['model']=model
     payload['_request_timeout']=min(45,max(1,deadline-time.monotonic()))
-    data=request('/responses',payload)
+    spent={'input_tokens':0,'output_tokens':0,'calls':0,'missing':0}
+    def counted(path,body=None):
+        data=request(path,body)
+        if path=='/responses':add_usage(spent,data)
+        return data
+    try:data=counted('/responses',payload)
+    except HermesError as exc:
+        exc.usage=spent;raise
     if data.get('status')!='completed':
-        exc=HermesError('turn_not_completed')
+        exc=HermesError('turn_not_completed');exc.usage=spent
         exc.response_status=data.get('status') if data.get('status') in ('failed','cancelled','in_progress','incomplete','queued') else 'unrecognized'
         exc.provider_reason=provider_reason(data)
         raise exc
@@ -113,7 +130,8 @@ def chat(message,user,previous_response_id='',advise=False):
     # An advice turn follows cards already shown; links stay on the cards.
     if advise:present=functools.partial(present,strip_links=True)
     answer=present(data,rid,turn_started)
-    answer=turn_contract.recover(answer,payload,user,turn_started,deadline,request,present)
+    answer=turn_contract.recover(answer,payload,user,turn_started,deadline,counted,present)
+    answer['_usage']=spent
     answer['source_links']=list(dict.fromkeys(answer.get('source_links',[])+reference_links))[:64]
     answer['_history_messages']=len(payload['conversation_history'])
     answer['_size_reference_attached']=bool(reference_context)

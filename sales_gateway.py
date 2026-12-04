@@ -155,7 +155,7 @@ def application(env,start):
                 if advise:body.update(lookup_incomplete=False,needs_clarification=False,advice=True)
                 for key in ('knowledge_revision','approved_policy_topics'):
                     if key in reply:body[key]=reply[key]
-                return deliver(body,{'tools_used':reply.get('_tools_used',[]),'policy_topics':reply.get('_policy_topics',[]),'guard_reasons':reply.get('_guard_reasons',[]),'deferred_guard_reasons':reply.get('_deferred_guard_reasons',[]),'recovered_reasons':reply.get('_recovered_reasons',[]),'repair_attempts':reply.get('_repair_attempts',0),'repair_skipped_reason':reply.get('_repair_skipped_reason') if reply.get('_repair_skipped_reason') in ('source_evidence_incomplete','repeated_argument_failures') else '','history_messages':reply.get('_history_messages',0),'size_reference_attached':reply.get('_size_reference_attached') is True,'lookup_diagnostics':reply.get('_lookup_diagnostics',[]),'tool_diagnostics':reply.get('_tool_diagnostics',[]),'dialogue_contract_version':1})
+                return deliver(body,{'tools_used':reply.get('_tools_used',[]),'policy_topics':reply.get('_policy_topics',[]),'guard_reasons':reply.get('_guard_reasons',[]),'deferred_guard_reasons':reply.get('_deferred_guard_reasons',[]),'recovered_reasons':reply.get('_recovered_reasons',[]),'repair_attempts':reply.get('_repair_attempts',0),'repair_skipped_reason':reply.get('_repair_skipped_reason') if reply.get('_repair_skipped_reason') in ('source_evidence_incomplete','repeated_argument_failures') else '','history_messages':reply.get('_history_messages',0),'size_reference_attached':reply.get('_size_reference_attached') is True,'lookup_diagnostics':reply.get('_lookup_diagnostics',[]),'tool_diagnostics':reply.get('_tool_diagnostics',[]),'usage':reply.get('_usage'),'dialogue_contract_version':1})
     except hermes_client.HermesError as exc:
         code=str(exc)
         allowed={'invalid_agent_settings','knowledge_context_invalid','stock_probe_unavailable','hermes_timeout','hermes_unavailable','turn_not_completed','response_limit','invalid_response','invalid_response_id','missing_final_message','invalid_answer','sales_not_approved_or_configured','responses_not_supported','tool_discovery_unavailable','invalid_tool_inventory','unsafe_enabled_toolset','sales_runtime_attestation_required','invalid_sales_endpoint','https_required'}
@@ -166,7 +166,7 @@ def application(env,start):
         if provider not in hermes_client.PROVIDER_REASONS:provider='not_available'
         logging.getLogger('merly.gateway').error('MERLY_CHAT_FAILED %s',json.dumps({'diagnostic_id':diagnostic_id,'reason_code':code,'response_status':status,'provider_reason':provider,'elapsed_ms':round((time.monotonic()-turn_started)*1000)}))
         learning_events.emit(diagnostic_id,failure=code)
-        if sid:insights.record_failure(sid,visitor_message,code,channel=channel,elapsed_ms=elapsed())
+        if sid:insights.record_failure(sid,visitor_message,code,channel=channel,elapsed_ms=elapsed(),usage=getattr(exc,'usage',None))
         return result('503 Service Unavailable',{'error':'hermes_unavailable','reason_code':code,'provider_reason':provider,'diagnostic_id':diagnostic_id,'retry_automatically':False})
     except Exception:
         logging.getLogger('merly.gateway').error('MERLY_CHAT_FAILED %s',json.dumps({'diagnostic_id':diagnostic_id,'reason_code':'pilot_unavailable','elapsed_ms':round((time.monotonic()-turn_started)*1000)}))

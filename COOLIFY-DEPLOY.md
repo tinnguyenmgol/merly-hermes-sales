@@ -94,3 +94,19 @@ Turning "Hiển thị" on/off in Haravan is the only control; there is no manual
   the website list, then for every Haravan program and every website code whether
   the bot reads it and why not (not shown on website, off, expired, gift/combo
   type, time-window only, customer group only, not on web).
+
+## Chi phí AI trên /admin (sales-gateway)
+
+Mỗi lượt chat ghi số token AI đã dùng (Hermes cộng mọi lần gọi model trong
+lượt, kể cả lượt sửa lại và lượt lỗi) và chi phí USD tính theo giá lúc ghi.
+/admin → "Chi phí AI": tổng, ước tính 30 ngày, mỗi khách, mỗi khách có thêm
+vào giỏ, mỗi lượt AI, thời gian AI trả lời, theo ngày, lượt tốn nhất, và chi
+phí nếu cùng lượng chat chạy model khác.
+
+- `MERLY_AI_MODEL_LABEL` (mặc định `gpt-6-luna`), `MERLY_AI_PRICE_INPUT_PER_M`
+  (0.10) và `MERLY_AI_PRICE_OUTPUT_PER_M` (0.50): USD / 1 triệu token. Khi đổi
+  model, sửa cả 3 biến này ở sales-gateway; lượt cũ giữ giá cũ.
+- `MERLY_AI_COMPARE` (mặc định `GPT-6 Sol:2:10`): tối đa 3 model để so sánh,
+  dạng `Tên:giá_vào:giá_ra`, cách nhau bằng dấu phẩy.
+- Ước tính chưa trừ giảm giá cache, nên thường cao hơn hoá đơn OpenAI một chút.
+- Lượt tra tồn nhanh theo mã không gọi AI nên không tốn phí.

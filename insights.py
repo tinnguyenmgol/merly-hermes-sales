@@ -59,6 +59,9 @@ def connect(readonly=False):
         fd=os.open(str(p),os.O_WRONLY|os.O_CREAT|os.O_APPEND,0o600);os.close(fd)
         db=sqlite3.connect(str(p),timeout=1)
         db.executescript(_SCHEMA)
+        turn_cols={r[1] for r in db.execute('PRAGMA table_info(turns)')}
+        for col,kind in (('input_tokens','INTEGER'),('output_tokens','INTEGER'),('cost_usd','REAL'),('model','TEXT')):
+            if col not in turn_cols:db.execute(f'ALTER TABLE turns ADD COLUMN {col} {kind}')
         cols={r[1] for r in db.execute('PRAGMA table_info(searches)')}
         for col,kind in (('issues','TEXT'),('catalog_age','REAL')):
             if col not in cols:db.execute(f'ALTER TABLE searches ADD COLUMN {col} {kind}')
@@ -152,7 +155,26 @@ def searches(report):
     entry.update(outcome=outcome[:40],positive_skus=len({r.get('variant_id') for r in positive}),positive_products=len({r.get('product_id') for r in positive}),complete=1 if report.get('complete') is True else 0)
     return [entry]
 
-def _write(sid,channel,status,message,reply,answer,trace,reason,elapsed_ms):
+# AI cost: tokens are counted per turn; the price is applied when the turn is
+# written, so changing the price later does not rewrite history. USD per 1M
+# tokens; defaults = OpenAI gpt-6-luna list price (12/2026).
+def price():
+    def read(name,default):
+        try:value=float(os.getenv(name,default))
+        except ValueError:value=float(default)
+        return value if 0<=value<=1000 else float(default)
+    return {'model':(os.getenv('MERLY_AI_MODEL_LABEL','gpt-6-luna').strip() or 'gpt-6-luna')[:40],
+            'input':read('MERLY_AI_PRICE_INPUT_PER_M','0.10'),'output':read('MERLY_AI_PRICE_OUTPUT_PER_M','0.50')}
+
+def cost(usage):
+    """(input_tokens, output_tokens, cost_usd, model) or Nones when no AI call."""
+    if not isinstance(usage,dict) or not usage.get('calls'):return None,None,None,None
+    tin=usage.get('input_tokens');tout=usage.get('output_tokens')
+    tin=tin if type(tin) is int and tin>=0 else 0;tout=tout if type(tout) is int and tout>=0 else 0
+    p=price()
+    return tin,tout,round((tin*p['input']+tout*p['output'])/1e6,6),p['model']
+
+def _write(sid,channel,status,message,reply,answer,trace,reason,elapsed_ms,usage=None):
     now=time.time();day=datetime.fromtimestamp(now,VN).date().isoformat();session=_session(sid)
     answer=answer if isinstance(answer,dict) else {};trace=trace if isinstance(trace,dict) else {}
     listing=answer.get('listing') if isinstance(answer.get('listing'),dict) else {}
@@ -166,9 +188,10 @@ def _write(sid,channel,status,message,reply,answer,trace,reason,elapsed_ms):
                     cutoff=now-retention_days()*86400
                     db.execute('DELETE FROM turns WHERE ts<?',(cutoff,));db.execute('DELETE FROM events WHERE ts<?',(cutoff,));_LAST_PURGE[0]=now
                 turn=db.execute('SELECT coalesce(max(turn),0)+1 FROM turns WHERE session=?',(session,)).fetchone()[0]
-                cur=db.execute('INSERT INTO turns(ts,day,session,turn,channel,status,reason,engine,answer_mode,message,reply,tools,policy_topics,guard_reasons,needs_clarification,lookup_incomplete,shown,elapsed_ms) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+                cur=db.execute('INSERT INTO turns(ts,day,session,turn,channel,status,reason,engine,answer_mode,message,reply,tools,policy_topics,guard_reasons,needs_clarification,lookup_incomplete,shown,elapsed_ms,input_tokens,output_tokens,cost_usd,model) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
                     (now,day,session,turn,channel,status,reason,answer.get('engine'),answer.get('answer_mode'),redact(message),redact(reply),names(trace.get('tools_used')),names(trace.get('policy_topics')),names(trace.get('guard_reasons')),
-                     1 if answer.get('needs_clarification') is True else 0,1 if answer.get('lookup_incomplete') is True else 0,listing.get('shown') if type(listing.get('shown')) is int else 0,elapsed_ms))
+                     1 if answer.get('needs_clarification') is True else 0,1 if answer.get('lookup_incomplete') is True else 0,listing.get('shown') if type(listing.get('shown')) is int else 0,elapsed_ms,
+                     *cost(usage if usage is not None else trace.get('usage'))))
                 for row in found:
                     db.execute('INSERT INTO searches(turn_id,ts,day,model_code,size,color,category,heel_cm,occasion,query,collection,outcome,positive_skus,positive_products,complete,issues,catalog_age) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
                         (cur.lastrowid,now,day,*(row[k] for k in CRITERIA),row['outcome'],row['positive_skus'],row['positive_products'],row['complete'],row['issues'],row['catalog_age']))
@@ -185,11 +208,12 @@ def record(sid,message,original,shown,trace=None,channel='web',elapsed_ms=None):
     except Exception:
         LOG.warning('MERLY_INSIGHTS_RECORD_DROPPED');return False
 
-def record_failure(sid,message,reason,status='failed',channel='web',elapsed_ms=None):
-    """A turn the visitor sent but did not get an answer for (error or limit)."""
+def record_failure(sid,message,reason,status='failed',channel='web',elapsed_ms=None,usage=None):
+    """A turn the visitor sent but did not get an answer for (error or limit).
+    usage: tokens the AI already spent before failing (still billed)."""
     if not enabled():return False
     try:
-        _write(sid,channel,status,message,None,{},None,str(reason)[:60] if reason else None,elapsed_ms)
+        _write(sid,channel,status,message,None,{},None,str(reason)[:60] if reason else None,elapsed_ms,usage)
         return True
     except Exception:
         LOG.warning('MERLY_INSIGHTS_RECORD_DROPPED');return False
