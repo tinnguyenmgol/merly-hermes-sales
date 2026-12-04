@@ -18,6 +18,20 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self,*args,**kwargs): return None
 
 def get(resource,params,timeout=12):
+    # Haravan answers 429 when calls come too fast; wait briefly and try once
+    # more if the turn's time budget allows, instead of failing the lookup.
+    try:return _get(resource,params,timeout)
+    except HaravanError as exc:
+        if str(exc)!='haravan_http_429':raise
+        deadline=_REQUEST_DEADLINE.get();pause=RATE_LIMIT_PAUSE
+        if deadline is not None and deadline-time.monotonic()<pause+1:raise
+        print(json.dumps({'event':'haravan_rate_limited','resource':resource.split('/')[0],'retry_after_s':pause}),flush=True)
+        time.sleep(pause)
+        return _get(resource,params,timeout)
+
+RATE_LIMIT_PAUSE=1.0
+
+def _get(resource,params,timeout=12):
     if resource not in ('products','inventory_locations','promotions','discounts','custom_collections','smart_collections') and not re.fullmatch(r'(?:(?:products|promotions|discounts|variants)/[1-9][0-9]{0,15}|products/[1-9][0-9]{0,15}/variants(?:/count)?)',resource): raise HaravanError('resource_not_allowed')
     deadline=_REQUEST_DEADLINE.get()
     if deadline is not None:
