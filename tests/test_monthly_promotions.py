@@ -9,8 +9,8 @@ def program(pid,name,value=30,**extra):
     return {'id':pid,'name':name,'status':'enabled','discount_type':'percentage','value':value,
             'starts_at':'2026-12-01T00:00:00Z','ends_at':'2026-12-31T16:59:59Z',**extra}
 
-def web(code,program=True,start=None):
-    return {'code':code,'ispromotion':program,**({'startdate':start} if start else {})}
+def web(code,program=True,start=None,**offer):
+    return {'code':code,'ispromotion':program,**({'startdate':start} if start else {}),**offer}
 
 @pytest.fixture
 def shop(monkeypatch):
@@ -40,7 +40,8 @@ def shop(monkeypatch):
         if data.get('website_down'):raise promotions.h.HaravanError('storefront_unavailable')
         shown={'promotions':{},'discounts':{}}
         for r in data['website']:
-            shown['promotions' if r['ispromotion'] else 'discounts'].setdefault(promotions.key(r['code']),{'name':r['code'],'starts':{r['startdate'][:16]} if r.get('startdate') else set()})
+            item=shown['promotions' if r['ispromotion'] else 'discounts'].setdefault(promotions.key(r['code']),{'name':r['code'],'starts':{r['startdate'][:16]} if r.get('startdate') else set(),'offers':[]})
+            if 'savings' in r:item['offers'].append({'start':r.get('startdate','')[:16] or None,**{k:r.get(k) for k in ('savings','take_type','discount_type')}})
         return shown
     monkeypatch.setattr(promotions,'storefront',storefront)
     monkeypatch.setattr(promotions,'datetime',type('D',(),{'now':staticmethod(lambda tz=None:promotions.datetime.fromisoformat(NOW.replace('Z','+00:00'))),'fromisoformat':promotions.datetime.fromisoformat}))
@@ -156,3 +157,24 @@ def test_storefront_bad_answer_is_an_error(monkeypatch):
         def open(self,req,timeout):return R(b'<html>')
     monkeypatch.setattr(promotions.urllib.request,'build_opener',lambda *a:O())
     with pytest.raises(promotions.h.HaravanError):promotions.storefront()
+
+def test_product_amount_reads_discount_from_website(shop):
+    """Live Haravan names program discounts 'product_amount'; the website row
+    carries the value (take_type 2 = %, 1 = đồng)."""
+    shop['promotions']+=[program(20,'"RẺ VÌ LẺ SIZE" sale 30%',discount_type='product_amount',value=0,entitled_product_ids=[555],products_selection='product_prerequisite'),
+                         program(21,'Mystery',discount_type='product_amount',value=0)]
+    shop['discounts'].append({'id':72,'code':'MER20NEW','status':'enabled','discount_type':'product_amount','value':0,'starts_at':'2026-06-13T06:16:00Z','ends_at':None})
+    shop['website']+=[web('"RẺ VÌ LẺ SIZE" sale 30%',savings=30,take_type=2,discount_type=6),web('Mystery'),
+                      web('MER20NEW',False,savings=20,take_type=2,discount_type=6)]
+    offers={o['label']:o for o in load()}
+    assert offers['"RẺ VÌ LẺ SIZE" sale 30%']['benefit']=='Giảm 30%' and offers['MER20NEW']['benefit']=='Giảm 20%'
+    assert 'Mystery' not in offers
+    assert promotions.attach([{'product_id':555}])[0]['offers'][0]['label']=='"RẺ VÌ LẺ SIZE" sale 30%'
+
+def test_web_benefit_rules():
+    b=promotions.web_benefit
+    assert b({'savings':15000,'take_type':1,'discount_type':6})=='Giảm 15.000đ'
+    assert b({'savings':99000,'take_type':1,'discount_type':4})=='Đồng giá 99.000đ'
+    assert b({'savings':50,'take_type':2,'discount_type':3})=='Ưu đãi phí vận chuyển'
+    for bad in ({'savings':150,'take_type':2},{'savings':10,'take_type':9},{'savings':'x','take_type':1}):
+        with pytest.raises(ValueError):b(bad)
