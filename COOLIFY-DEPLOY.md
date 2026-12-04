@@ -87,4 +87,10 @@ products (by product, variant or collection). Stock cards show the program
   `cd /app/merly-adapter && python vendor/promotions.py --inspect` (read-only; lists programs, codes
   and their true/false fields), find the field that is `true` only for the codes
   shown on merlyshoes.com, and set `MERLY_DISCOUNT_WEB_FIELD=<that field>`.
-  Unset = no codes are mentioned.
+  Unset = no codes are mentioned. (Checked 2026-12-04: Haravan codes carry no such
+  field and most are personal codes, so leave it unset.)
+- `--inspect` prints, for every program, whether the bot reads it and why not
+  (off, expired, gift/combo type, time-window only, customer group only, not on
+  web).
+- `--find-display-flag` compares programs/codes shown vs not shown on the
+  website (admin "Hiển thị" toggle) and prints the API field that separates them.

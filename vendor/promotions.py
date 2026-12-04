@@ -166,6 +166,23 @@ def scope(row):
 def _date_vn(d):
     return d.astimezone(timezone.utc).strftime('%d/%m/%Y') if d else None
 
+def decide(resource,row,now,flag=''):
+    """(reads, reason, summary) for one Haravan program/code — the same rule the
+    bot uses, so `--inspect` shows the owner exactly what will be said."""
+    if resource=='discounts' and not (flag and row.get(flag) is True):return False,'mã giảm giá: không có cờ hiển thị trên website',None
+    if row.get('status')!='enabled':return False,'đang tắt',None
+    try:item=summary(row,resource,row['id'],now)
+    except (ValueError,TypeError,KeyError):return False,'loại ưu đãi bot chưa đọc được (quà tặng, combo…)',None
+    if not item:
+        start=date(row.get('starts_at'));end=date(row.get('ends_at'))
+        if end and now>=end:return False,'đã hết hạn',None
+        if start and now<start:return False,'chưa bắt đầu',None
+        return False,'không áp dụng kênh website hoặc hết lượt',None
+    rules={r.get('name') for r in row.get('rule_customs') or [] if isinstance(r,dict)}
+    if 'time_range' in rules:return False,'chỉ chạy theo khung giờ',None
+    if row.get('customers_selection') not in (None,'all'):return False,'chỉ dành cho nhóm khách riêng',None
+    return True,'đang chạy trên website',item
+
 def build(now=None):
     import os
     now=now or datetime.now(timezone.utc);offers=[];seen=set()
@@ -173,10 +190,9 @@ def build(now=None):
     sources=[('promotions',r) for r in _list('promotions')]
     if flag:sources+=[('discounts',r) for r in _list('discounts') if r.get(flag) is True]
     for resource,row in sources:
-        try:
-            item=summary(row,resource,row['id'],now)
-            if not item:continue
-            covered=scope(row)
+        reads,_,item=decide(resource,row,now,flag)
+        if not reads:continue
+        try:covered=scope(row)
         except (ValueError,TypeError,KeyError,h.HaravanError):continue
         label=clean_label(item['label'])
         key=(label.lower(),item['benefit'],None if covered is None else frozenset(covered))
@@ -236,19 +252,69 @@ def attach(rows):
     return rows
 
 def inspect():
-    """Operator view: which programs/codes exist and which boolean fields codes
-    carry, to find the 'shown on website' flag. Prints to the operator only."""
+    """Operator view: what the bot will say about each program, and why not.
+    Discount codes are only counted (many are personal; codes are not printed)."""
+    import os
+    now=datetime.now(timezone.utc);flag=os.getenv('MERLY_DISCOUNT_WEB_FIELD','').strip()
+    try:rows=_list('promotions')
+    except h.HaravanError as e:print(json.dumps({'resource':'promotions','error':str(e)}));rows=[]
+    for r in rows:
+        reads,reason,item=decide('promotions',r,now,flag)
+        line={'id':r.get('id'),'ten':clean_label(str(r.get('name') or '')),'bot_doc':reads,'ly_do':reason,
+              'kenh':r.get('entitled_channels') if r.get('channels_selection') not in (None,'all') else 'tất cả',
+              'loai':r.get('discount_type'),'pham_vi_sp':r.get('products_selection') or 'all'}
+        if item:line['uu_dai']=item['benefit']
+        print(json.dumps(line,ensure_ascii=False))
+    try:
+        codes=_list('discounts')
+        shown=[c for c in codes if flag and c.get(flag) is True]
+        print(json.dumps({'ma_giam_gia':len(codes),'bot_doc':len(shown),'ghi_chu':'Haravan không có cờ "hiển thị trên website" cho mã; bot không đọc mã nào.' if not flag else 'Cờ: '+flag},ensure_ascii=False))
+    except h.HaravanError as e:print(json.dumps({'resource':'discounts','error':str(e)}))
+
+# Known examples from the Haravan admin "Hiển thị" column (2026-12-04), used
+# only by --find-display-flag to discover which API field carries that toggle.
+SHOWN_EXAMPLES={'promotions':[1088439486,1088439478],'discounts':['MER20NEW','NEWML','MERFSH','DN50SHIP']}
+HIDDEN_EXAMPLES={'promotions':[1088310604],'discounts':['SNT12260908686091']}
+SKIP_KEYS={'id','code','name','title','created_at','updated_at','starts_at','ends_at','times_used','first_name','last_name','create_user'}
+
+def _detail(resource,ref):
+    if resource=='discounts' and isinstance(ref,str):
+        rows=h.get('discounts',{'code':ref}).get('discounts') or []
+        row=next((r for r in rows if isinstance(r,dict) and str(r.get('code','')).lower()==ref.lower()),None)
+        if not row:return None
+        ref=row['id']
+    body=h.get(resource+'/'+str(ref),{})
+    return body.get('promotion' if resource=='promotions' else 'discount')
+
+def _flat(row,prefix=''):
+    out={}
+    for k,v in (row or {}).items():
+        if k in SKIP_KEYS:continue
+        if isinstance(v,dict):out.update(_flat(v,prefix+k+'.'))
+        elif isinstance(v,list):out[prefix+k]='list[%d]'%len(v)
+        else:out[prefix+k]=v if not isinstance(v,str) else v[:40]
+    return out
+
+def find_display_flag():
+    """Compare rows shown on the website with rows not shown; print the fields
+    whose value separates the two groups (the 'Hiển thị' toggle)."""
     for resource in ('promotions','discounts'):
-        try:rows=_list(resource)
-        except h.HaravanError as e:print(json.dumps({'resource':resource,'error':str(e)}));continue
-        for r in rows[:60]:
-            flags={k:v for k,v in r.items() if type(v) is bool}
-            print(json.dumps({'resource':resource,'id':r.get('id'),'name':r.get('name') or r.get('code'),'status':r.get('status'),
-                              'starts_at':r.get('starts_at'),'ends_at':r.get('ends_at'),'boolean_fields':flags},ensure_ascii=False))
+        shown=[_flat(_detail(resource,r)) for r in SHOWN_EXAMPLES[resource]]
+        hidden=[_flat(_detail(resource,r)) for r in HIDDEN_EXAMPLES[resource]]
+        shown=[r for r in shown if r];hidden=[r for r in hidden if r]
+        keys=sorted(set().union(*shown,*hidden)) if shown or hidden else []
+        candidates=[]
+        for k in keys:
+            a={json.dumps(r.get(k,'<thiếu>'),ensure_ascii=False) for r in shown}
+            b={json.dumps(r.get(k,'<thiếu>'),ensure_ascii=False) for r in hidden}
+            if len(a)==1 and len(b)==1 and a!=b:candidates.append({'truong':k,'khi_hien_thi':a.pop(),'khi_an':b.pop()})
+        print(json.dumps({'resource':resource,'doc_duoc':{'hien_thi':len(shown),'an':len(hidden)},'truong_tach_duoc':candidates},ensure_ascii=False))
+        print(json.dumps({'resource':resource,'tat_ca_truong':keys},ensure_ascii=False))
 
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description='Operator-only GET permission probe; no coupon/name/customer fields are printed.')
-    parser.add_argument('--probe',action='store_true');parser.add_argument('--inspect',action='store_true');args=parser.parse_args()
+    parser.add_argument('--probe',action='store_true');parser.add_argument('--inspect',action='store_true');parser.add_argument('--find-display-flag',action='store_true');args=parser.parse_args()
+    if args.find_display_flag:find_display_flag();raise SystemExit(0)
     if args.inspect:inspect();raise SystemExit(0)
     if not args.probe:parser.error('Use --probe or --inspect in the app terminal.')
     failed=False

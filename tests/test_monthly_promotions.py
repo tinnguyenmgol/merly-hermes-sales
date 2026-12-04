@@ -76,3 +76,35 @@ def test_card_offers_sanitized():
     good={'label':'SẮC ĐỎ NOEL 30%','benefit':'Giảm 30%','ends_on':'31/12/2026'}
     bad=[{'label':'<b>x</b>','benefit':'Giảm 30%'},{'label':'ok','benefit':'free money'},{'label':'ok','benefit':'Giảm 5%','ends_on':'mai'},'x']
     assert stock_report.clean_offers([good,*bad])==[good]
+
+def test_time_window_and_customer_only_programs_skipped(shop,monkeypatch):
+    shop['promotions']+=[program(8,'Middle night Flash Sale',rule_customs=[{'name':'time_range','value':'0-2'}]),
+                         program(9,'VIP',customers_selection='customersegment_prerequisite')]
+    assert [o['label'] for o in load()]==['SẮC ĐỎ NOEL 30%','SẮC ĐỎ NOEL 20%','Freeship toàn shop']
+
+def test_inspect_explains_decisions_and_never_prints_codes(shop,capsys):
+    shop['promotions'].append(program(10,'MUA 1 TẶNG 3',discount_type='gift'))
+    promotions.inspect()
+    out=capsys.readouterr().out
+    lines=[__import__('json').loads(l) for l in out.splitlines() if l.startswith('{') and '"id"' in l]
+    reasons={l['ten']:(l['bot_doc'],l['ly_do']) for l in lines}
+    assert reasons['SẮC ĐỎ NOEL 30%']==(True,'đang chạy trên website')
+    assert reasons['Hết hạn'][1]=='đã hết hạn' and reasons['Tắt'][1]=='đang tắt'
+    assert reasons['MUA 1 TẶNG 3'][1].startswith('loại ưu đãi') and reasons['Chỉ tại cửa hàng'][0] is False
+    assert 'NOEL10' not in out and 'NOIBO50' not in out and '"ma_giam_gia": 2' in out
+
+def test_find_display_flag_reports_the_separating_field(monkeypatch,capsys):
+    rows={('promotions',1088439486):{'id':1,'name':'a','is_display':1,'status':'enabled'},
+          ('promotions',1088439478):{'id':2,'name':'b','is_display':1,'status':'enabled'},
+          ('promotions',1088310604):{'id':3,'name':'c','is_display':0,'status':'disabled'}}
+    codes={c:{'id':i,'code':c,'show_web':'1','status':'enabled'} for i,c in enumerate(['MER20NEW','NEWML','MERFSH','DN50SHIP'],10)}
+    codes['SNT12260908686091']={'id':99,'code':'SNT12260908686091','show_web':'0','status':'enabled'}
+    def get(resource,params):
+        if resource=='discounts':return {'discounts':[codes[params['code']]]}
+        kind,ident=resource.split('/');ident=int(ident)
+        if kind=='promotions':return {'promotion':rows[('promotions',ident)]}
+        return {'discount':next(c for c in codes.values() if c['id']==ident)}
+    monkeypatch.setattr(promotions.h,'get',get)
+    promotions.find_display_flag()
+    out=capsys.readouterr().out
+    assert '"truong": "is_display"' in out and '"truong": "show_web"' in out and 'MER20NEW' not in out
