@@ -23,3 +23,5 @@ details{border-top:1px solid var(--line);padding:8px 0}summary{cursor:pointer;fo
 .msg{margin:6px 0;padding:8px 10px;border-radius:10px;white-space:pre-wrap;font-size:.9rem}.msg.user{background:var(--soft)}.msg.bot{background:#f6f2ee;border:1px solid var(--line)}
 .msg.err{background:#fbeae6;color:var(--warn)}.msg i{display:block;font-style:normal;font-size:.75rem;color:#7a6b62;margin-bottom:2px}
 footer{color:#7a6b62;font-size:.82rem;margin:16px 0}[hidden]{display:none!important}
+.scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+article h3{font-size:.95rem;margin:14px 0 6px}

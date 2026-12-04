@@ -5,7 +5,7 @@
     python insights_report.py --session <id>  # one full conversation
     python insights_report.py --json          # machine-readable
 """
-import argparse,json,sqlite3,statistics,sys,time
+import argparse,json,os,sqlite3,statistics,sys,time
 from collections import Counter
 import insights
 
@@ -61,7 +61,47 @@ def incomplete(found):
         for code in codes or ['incomplete_unspecified']:counter[ISSUE.get(code,code)]+=1
     return counter.most_common(10)
 
+def compare_models():
+    """'Label:input:output' entries (USD / 1M tokens) to price the same tokens
+    on other models; default GPT-6 Sol list price 12/2026."""
+    out=[]
+    for part in (os.getenv('MERLY_AI_COMPARE','GPT-6 Sol:2:10') or '').split(','):
+        bits=part.strip().rsplit(':',2)
+        if len(bits)!=3 or not bits[0].strip():continue
+        try:pin,pout=float(bits[1]),float(bits[2])
+        except ValueError:continue
+        if 0<=pin<=1000 and 0<=pout<=1000:out.append((bits[0].strip()[:40],pin,pout))
+    return out[:3]
+
+def ai_cost(turns,events=()):
+    """USD spent on the AI, from tokens counted per turn (advice and failed
+    turns included: they are billed too)."""
+    paid=[t for t in turns if t.get('cost_usd') is not None]
+    total=sum(t['cost_usd'] for t in paid);tin=sum(t.get('input_tokens') or 0 for t in paid);tout=sum(t.get('output_tokens') or 0 for t in paid)
+    by_day=Counter()
+    for t in paid:by_day[t['day']]+=t['cost_usd']
+    sessions={t['session'] for t in paid}
+    carts={e['session'] for e in events if e.get('name')=='add_to_cart'}&sessions
+    ai_ok=[t for t in paid if t['status']=='ok' and t.get('channel')!='advise' and t.get('elapsed_ms') is not None]
+    days_seen=len(by_day)
+    top=sorted(paid,key=lambda t:t['cost_usd'],reverse=True)[:5]
+    price=insights.price()
+    return {
+        'total_usd':round(total,4),'input_tokens':tin,'output_tokens':tout,'ai_turns':len(paid),
+        'per_turn_usd':round(total/len(paid),5) if paid else None,
+        'per_visitor_usd':round(total/len(sessions),5) if sessions else None,
+        'cart_visitors':len(carts),'per_cart_visitor_usd':round(total/len(carts),4) if carts else None,
+        'month_estimate_usd':round(total/days_seen*30,2) if days_seen else None,
+        'per_day':[[d,round(v,4)] for d,v in sorted(by_day.items())],
+        'ai_median_seconds':round(statistics.median(t['elapsed_ms'] for t in ai_ok)/1000,1) if ai_ok else None,
+        'model':price['model'],'price_per_m':{'input':price['input'],'output':price['output']},
+        'compare':[{'model':m,'total_usd':round((tin*pin+tout*pout)/1e6,4),'month_estimate_usd':round((tin*pin+tout*pout)/1e6/days_seen*30,2) if days_seen else None} for m,pin,pout in compare_models()],
+        'top_turns':[{'day':t['day'],'session':t['session'],'message':(t.get('message') or '')[:160],'usd':round(t['cost_usd'],5),'input_tokens':t.get('input_tokens'),'output_tokens':t.get('output_tokens')} for t in top],
+        'untracked_turns':sum(1 for t in turns if t.get('engine')=='hermes' and t.get('cost_usd') is None),
+    }
+
 def summarize(turns,found,chats=5,events=()):
+    cost=ai_cost(turns,events)
     for s in found:
         if s['positive_skus']>0 and s['outcome'] in ('partial','source_error','unverified','catalog_loading'):s['outcome']='partial_available'
     # Advice turns follow a size-chip card result automatically; they are not
@@ -100,6 +140,7 @@ def summarize(turns,found,chats=5,events=()):
         'review_sessions':review,
         'funnel':funnel(list(events)),
         'incomplete_reasons':incomplete(found),
+        'ai_cost':cost,
     }
 
 def dashboard(days=7,chats=10):
@@ -145,6 +186,13 @@ def render(days,s,chats):
     print(f'Tra tồn nhanh theo mã: {s["quick_stock"]} · Tư vấn AI: {s["ai"]} · Thời gian trả lời (trung vị): {s["median_seconds"]}s')
     if s['per_day']:print('Theo ngày:',', '.join(f'{d}: {c}' for d,c in s['per_day']))
     if s['failure_reasons']:print('Lý do không trả lời được:',', '.join(f'{r} ({c})' for r,c in s['failure_reasons']))
+    c=s['ai_cost']
+    if c['ai_turns']:
+        print(f'\nCHI PHÍ AI ({c["model"]}, ước tính theo token)')
+        print(f'- Tổng: ${c["total_usd"]:.4f} · {c["ai_turns"]} lượt gọi AI · trung bình ${c["per_turn_usd"]:.5f}/lượt · ${c["per_visitor_usd"]:.5f}/khách')
+        if c['per_cart_visitor_usd'] is not None:print(f'- Mỗi khách có thêm vào giỏ: ${c["per_cart_visitor_usd"]:.4f} ({c["cart_visitors"]} khách)')
+        if c['month_estimate_usd'] is not None:print(f'- Ước tính 30 ngày: ${c["month_estimate_usd"]:.2f}')
+        for m in c['compare']:print(f'- Nếu dùng {m["model"]}: ${m["total_usd"]:.4f} (30 ngày ≈ ${m["month_estimate_usd"]})')
     if any(f['count'] for f in s['funnel']):
         print('\nPHỄU CHỐT ĐƠN (khách)')
         for f in s['funnel']:

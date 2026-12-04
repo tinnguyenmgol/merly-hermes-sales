@@ -32,6 +32,39 @@
     $('kpis').replaceChildren(...items.map(([v, l]) => { const k = el('div', 'kpi'); k.append(el('b', '', String(v)), el('span', '', l)); return k; }));
   }
 
+  const usd = (v, digits = 4) => v == null ? '—' : '$' + Number(v).toFixed(digits);
+  function cost(c) {
+    c = c || {};
+    const tiles = [
+      [usd(c.total_usd), 'tổng chi phí AI'], [usd(c.month_estimate_usd, 2), 'ước tính 30 ngày'],
+      [usd(c.per_visitor_usd, 5), 'mỗi khách (phiên chat)'], [usd(c.per_cart_visitor_usd), 'mỗi khách có thêm vào giỏ'],
+      [usd(c.per_turn_usd, 5), 'mỗi lượt gọi AI (' + (c.ai_turns || 0) + ' lượt)'],
+      [c.ai_median_seconds == null ? '—' : c.ai_median_seconds + 's', 'thời gian AI trả lời (trung vị)']
+    ];
+    $('cost-kpis').replaceChildren(...tiles.map(([v, l]) => { const k = el('div', 'kpi'); k.append(el('b', '', String(v)), el('span', '', l)); return k; }));
+    const price = c.price_per_m || {};
+    let hint = 'Model ' + (c.model || '—') + ' · $' + (price.input ?? '—') + ' / $' + (price.output ?? '—') + ' cho 1 triệu token vào / ra. Ước tính theo token, chưa trừ giảm giá cache nên thường cao hơn hoá đơn thật một chút.';
+    if (c.untracked_turns) hint += ' ' + c.untracked_turns + ' lượt AI trước khi bật tính phí chưa có số liệu.';
+    $('cost-hint').textContent = hint;
+    const cmp = $('cost-compare'); cmp.replaceChildren();
+    for (const m of c.compare || []) {
+      const ratio = c.total_usd ? Math.round(m.total_usd / c.total_usd) : null;
+      cmp.append(el('p', 'hint', 'Nếu cùng lượng chat này dùng ' + m.model + ': ' + usd(m.total_usd) + ' (30 ngày ≈ ' + usd(m.month_estimate_usd, 2) + (ratio ? ', gấp ~' + ratio + ' lần' : '') + ').'));
+    }
+    bars('cost-day', (c.per_day || []).map(([d, v]) => [d, Number(v).toFixed(4)]));
+    const top = $('cost-top'); top.replaceChildren();
+    if (!c.top_turns || !c.top_turns.length) { top.append(el('p', 'empty', 'Chưa có dữ liệu')); return; }
+    const table = el('table'); const head = el('tr');
+    for (const h of ['Ngày', 'Khách hỏi', 'Token vào/ra', 'Chi phí']) head.append(el('th', '', h));
+    table.append(head);
+    for (const t of c.top_turns) {
+      const tr = el('tr');
+      tr.append(el('td', '', t.day), el('td', '', t.message || '—'), el('td', '', (t.input_tokens || 0).toLocaleString('vi-VN') + ' / ' + (t.output_tokens || 0).toLocaleString('vi-VN')), el('td', '', usd(t.usd, 5)));
+      table.append(tr);
+    }
+    const wrap = el('div', 'scroll'); wrap.append(table); top.append(wrap);
+  }
+
   function describe(c) {
     const parts = [];
     if (c.category) parts.push(c.category);
@@ -86,6 +119,7 @@
     const d = await r.json();
     $('login').hidden = true; $('dashboard').hidden = false;
     kpis(d);
+    cost(d.ai_cost);
     bars('per-day', d.per_day);
     bars('funnel', (d.funnel || []).filter(f => f.name !== 'add_to_cart_failed' || f.count).map(f => [f.label, f.visitors]));
     unmet(d.unmet_demand || []);
