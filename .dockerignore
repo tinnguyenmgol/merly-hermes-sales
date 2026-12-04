@@ -82,6 +82,7 @@
 !learning_events.py
 !insights.py
 !insights_report.py
+!lessons.py
 !learning-service/
 !learning-service/learning_store.py
 !learning-service/learning_server.py
