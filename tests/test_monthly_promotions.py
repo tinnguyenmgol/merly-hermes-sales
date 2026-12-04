@@ -9,6 +9,9 @@ def program(pid,name,value=30,**extra):
     return {'id':pid,'name':name,'status':'enabled','discount_type':'percentage','value':value,
             'starts_at':'2026-12-01T00:00:00Z','ends_at':'2026-12-31T16:59:59Z',**extra}
 
+def web(code,program=True,start=None):
+    return {'code':code,'ispromotion':program,**({'startdate':start} if start else {})}
+
 @pytest.fixture
 def shop(monkeypatch):
     data={'promotions':[
@@ -21,14 +24,25 @@ def shop(monkeypatch):
       'discounts':[
         {'id':70,'code':'NOEL10','status':'enabled','discount_type':'percentage','value':10,'starts_at':'2026-12-01T00:00:00Z','ends_at':None,'show_on_web':True},
         {'id':71,'code':'NOIBO50','status':'enabled','discount_type':'percentage','value':50,'starts_at':'2026-12-01T00:00:00Z','ends_at':None,'show_on_web':False}],
-      'members':{900:[100,102]}}
+      'members':{900:[100,102]},
+      # What merlyshoes.com/promotions.json returns: the "Hiển thị" list.
+      'website':[web('SẮC ĐỎ NOEL 30%'),web('Bản sao tạo từ SẮC ĐỎ NOEL 20%'),web('Hết hạn'),web('Tắt'),web('Chỉ tại cửa hàng'),
+                 web('Freeship toàn shop'),web('NOEL10',False)]}
     calls=[]
     def get(resource,params):
         calls.append(resource)
+        if resource=='discounts' and 'code' in params:return {'discounts':[d for d in data['discounts'] if d['code'].lower()==params['code'].lower()]}
         if resource in ('promotions','discounts'):return {resource:data[resource] if params.get('page',1)==1 else []}
         if resource=='products':return {'products':[{'id':i} for i in data['members'][params['collection_id']]] if params['page']==1 else []}
         raise AssertionError(resource)
     monkeypatch.setattr(promotions.h,'get',get)
+    def storefront():
+        if data.get('website_down'):raise promotions.h.HaravanError('storefront_unavailable')
+        shown={'promotions':{},'discounts':{}}
+        for r in data['website']:
+            shown['promotions' if r['ispromotion'] else 'discounts'].setdefault(promotions.key(r['code']),{'name':r['code'],'starts':{r['startdate'][:16]} if r.get('startdate') else set()})
+        return shown
+    monkeypatch.setattr(promotions,'storefront',storefront)
     monkeypatch.setattr(promotions,'datetime',type('D',(),{'now':staticmethod(lambda tz=None:promotions.datetime.fromisoformat(NOW.replace('Z','+00:00'))),'fromisoformat':promotions.datetime.fromisoformat}))
     monkeypatch.setenv('MERLY_PROMOTIONS_ENABLED','1');monkeypatch.setenv('HARAVAN_ACCESS_TOKEN','t'*20)
     promotions.INDEX.update(ts=0,offers=None,building=False)
@@ -41,16 +55,34 @@ def load():
     return offers
 
 def test_only_running_web_programs_with_clean_names(shop):
-    offers=load()
+    offers=[o for o in load() if o['kind']=='program']
     assert [o['label'] for o in offers]==['SẮC ĐỎ NOEL 30%','SẮC ĐỎ NOEL 20%','Freeship toàn shop']
     assert offers[0]['product_ids']=={100,102} and offers[1]['product_ids']=={101} and offers[2]['all_products']
     assert offers[0]['ends_on']=='31/12/2026' and offers[0]['benefit']=='Giảm 30%'
 
-def test_codes_only_when_marked_shown_on_website(shop,monkeypatch):
-    assert not any(o['kind']=='code' for o in load())
-    monkeypatch.setenv('MERLY_DISCOUNT_WEB_FIELD','show_on_web')
+def test_only_what_the_website_shows(shop):
+    shop['website']=[w for w in shop['website'] if w['code']!='Freeship toàn shop']
+    labels=[o['label'] for o in load() if o['kind']=='program']
+    assert labels==['SẮC ĐỎ NOEL 30%','SẮC ĐỎ NOEL 20%']
+
+def test_codes_shown_on_website_are_read_personal_ones_never(shop):
     codes=[o for o in load() if o['kind']=='code']
-    assert [o['code'] for o in codes]==['NOEL10']
+    assert [o['code'] for o in codes]==['NOEL10'] and codes[0]['benefit']=='Giảm 10%'
+
+def test_website_down_keeps_last_good_list(shop):
+    load()
+    shop['website_down']=True
+    promotions.INDEX.update(ts=0)
+    promotions._refresh()
+    assert promotions.INDEX['error'] is True and len(promotions.INDEX['offers'])==4
+
+def test_same_name_copy_told_apart_by_start(shop):
+    shop['promotions'].append(program(11,'SẮC ĐỎ NOEL 30%',50,starts_at='2026-12-02T00:00:00Z'))
+    shop['website'][0]=web('SẮC ĐỎ NOEL 30%',start='2026-12-01T00:00:00.000Z')
+    assert [o['benefit'] for o in load() if o['label']=='SẮC ĐỎ NOEL 30%']==['Giảm 30%']
+
+def test_name_matching_ignores_case_spacing_and_dash_kind():
+    assert promotions.key('Rẻ vì lẻ size – Giảm  50%')==promotions.key('rẻ vì lẻ SIZE - giảm 50%')
 
 def test_programs_attached_to_matching_cards(shop):
     load()
@@ -62,10 +94,10 @@ def test_programs_attached_to_matching_cards(shop):
 def test_tool_lists_programs_and_filters_by_product(shop):
     load()
     all_=tools.dispatch('get_promotions',{})
-    assert all_['status']=='reference_only' and len(all_['offers'])==3 and all_['offers'][0]['applies_to']=='2 sản phẩm'
+    assert all_['status']=='reference_only' and len(all_['offers'])==4 and all_['offers'][0]['applies_to']=='2 sản phẩm'
     assert 'product_ids' not in all_['offers'][0] and all_['stacking_confirmed'] is False
     one=tools.dispatch('get_promotions',{'product_id':101})
-    assert [o['label'] for o in one['offers']]==['SẮC ĐỎ NOEL 20%','Freeship toàn shop']
+    assert [o['label'] for o in one['offers']]==['SẮC ĐỎ NOEL 20%','Freeship toàn shop','NOEL10']
 
 def test_disabled_keeps_old_control(monkeypatch):
     monkeypatch.setenv('MERLY_PROMOTIONS_ENABLED','0')
@@ -80,31 +112,47 @@ def test_card_offers_sanitized():
 def test_time_window_and_customer_only_programs_skipped(shop,monkeypatch):
     shop['promotions']+=[program(8,'Middle night Flash Sale',rule_customs=[{'name':'time_range','value':'0-2'}]),
                          program(9,'VIP',customers_selection='customersegment_prerequisite')]
-    assert [o['label'] for o in load()]==['SẮC ĐỎ NOEL 30%','SẮC ĐỎ NOEL 20%','Freeship toàn shop']
+    shop['website']+=[web('Middle night Flash Sale'),web('VIP')]
+    assert [o['label'] for o in load() if o['kind']=='program']==['SẮC ĐỎ NOEL 30%','SẮC ĐỎ NOEL 20%','Freeship toàn shop']
 
-def test_inspect_explains_decisions_and_never_prints_codes(shop,capsys):
-    shop['promotions'].append(program(10,'MUA 1 TẶNG 3',discount_type='gift'))
+def test_inspect_explains_decisions_and_names_only_website_codes(shop,capsys):
+    shop['promotions']+=[program(10,'MUA 1 TẶNG 3',discount_type='gift'),program(12,'Đang ẩn')]
+    shop['website'].append(web('MUA 1 TẶNG 3'))
     promotions.inspect()
     out=capsys.readouterr().out
     lines=[__import__('json').loads(l) for l in out.splitlines() if l.startswith('{') and '"id"' in l]
     reasons={l['ten']:(l['bot_doc'],l['ly_do']) for l in lines}
     assert reasons['SẮC ĐỎ NOEL 30%']==(True,'đang chạy trên website')
     assert reasons['Hết hạn'][1]=='đã hết hạn' and reasons['Tắt'][1]=='đang tắt'
+    assert reasons['Đang ẩn']==(False,'không bật "Hiển thị trên website"')
     assert reasons['MUA 1 TẶNG 3'][1].startswith('loại ưu đãi') and reasons['Chỉ tại cửa hàng'][0] is False
-    assert 'NOEL10' not in out and 'NOIBO50' not in out and '"ma_giam_gia": 2' in out
+    assert '"ma": "NOEL10", "bot_doc": true' in out and 'NOIBO50' not in out
 
-def test_find_display_flag_reports_the_separating_field(monkeypatch,capsys):
-    rows={('promotions',1088439486):{'id':1,'name':'a','is_display':1,'status':'enabled'},
-          ('promotions',1088439478):{'id':2,'name':'b','is_display':1,'status':'enabled'},
-          ('promotions',1088310604):{'id':3,'name':'c','is_display':0,'status':'disabled'}}
-    codes={c:{'id':i,'code':c,'show_web':'1','status':'enabled'} for i,c in enumerate(['MER20NEW','NEWML','MERFSH','DN50SHIP'],10)}
-    codes['SNT12260908686091']={'id':99,'code':'SNT12260908686091','show_web':'0','status':'enabled'}
-    def get(resource,params):
-        if resource=='discounts':return {'discounts':[codes[params['code']]]}
-        kind,ident=resource.split('/');ident=int(ident)
-        if kind=='promotions':return {'promotion':rows[('promotions',ident)]}
-        return {'discount':next(c for c in codes.values() if c['id']==ident)}
-    monkeypatch.setattr(promotions.h,'get',get)
-    promotions.find_display_flag()
-    out=capsys.readouterr().out
-    assert '"truong": "is_display"' in out and '"truong": "show_web"' in out and 'MER20NEW' not in out
+def test_storefront_parses_the_website_list(monkeypatch):
+    import io,json as j
+    body=j.dumps({'promotions':[
+        {'code':'Bản sao tạo từ SẮC ĐỎ NOEL 20%','ispromotion':True,'startdate':'2026-12-03T05:44:00.000Z'},
+        {'code':'Rẻ vì lẻ size – Giảm 50%','ispromotion':True,'startdate':'2025-08-02T10:37:00.000Z'},
+        {'code':'MER20NEW','ispromotion':False},{'code':'','ispromotion':False},{'code':'X'},'junk']}).encode()
+    sent={}
+    class R(io.BytesIO):
+        def __enter__(self):return self
+        def __exit__(self,*a):return False
+    class O:
+        def open(self,req,timeout):sent.update(url=req.full_url,method=req.get_method(),data=j.loads(req.data));return R(body)
+    monkeypatch.setattr(promotions.urllib.request,'build_opener',lambda *a:O())
+    shown=promotions.storefront()
+    assert sent=={'url':'https://merlyshoes.com/promotions.json','method':'POST','data':{'limit':50,'items':[]}}
+    assert set(shown['promotions'])=={promotions.key('Bản sao tạo từ SẮC ĐỎ NOEL 20%'),promotions.key('Rẻ vì lẻ size - Giảm 50%')}
+    assert shown['promotions'][promotions.key('Bản sao tạo từ SẮC ĐỎ NOEL 20%')]['starts']=={'2026-12-03T05:44'}
+    assert list(shown['discounts'])==['mer20new']
+
+def test_storefront_bad_answer_is_an_error(monkeypatch):
+    import io
+    class R(io.BytesIO):
+        def __enter__(self):return self
+        def __exit__(self,*a):return False
+    class O:
+        def open(self,req,timeout):return R(b'<html>')
+    monkeypatch.setattr(promotions.urllib.request,'build_opener',lambda *a:O())
+    with pytest.raises(promotions.h.HaravanError):promotions.storefront()

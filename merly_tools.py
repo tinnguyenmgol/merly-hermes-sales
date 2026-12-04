@@ -172,8 +172,8 @@ def get_policy(data):
 
 
 def get_promotions(data):
-    """Programs running now on the website (and website-shown codes, when the
-    operator configured that flag). Reference only: no eligibility/stacking."""
+    """Programs and codes the website shows now ("Hiển thị trên website" on),
+    running on the web channel. Reference only: no eligibility/stacking."""
     validate(data,{'product_id':(int,1,10**16-1)})
     if not promotions.enabled():return {'status':'publication_not_configured','offers':[],'shop_has_no_offers':False}
     offers=promotions.current(wait=8)
