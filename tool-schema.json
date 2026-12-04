@@ -289,7 +289,7 @@
     "/tools/get_promotions": {
       "post": {
         "operationId": "get_promotions",
-        "summary": "Read only owner-approved public offers. Never infer no shop promotions from missing publication config. Not an eligibility or stacking calculator.",
+        "summary": "Programs running now on merlyshoes.com (and discount codes shown on the website). Pass product_id to get the programs that cover one product. Reference only: final price is computed at checkout; never promise stacking.",
         "requestBody": {
           "required": true,
           "content": {
@@ -297,7 +297,13 @@
               "schema": {
                 "type": "object",
                 "additionalProperties": false,
-                "properties": {},
+                "properties": {
+                  "product_id": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "Optional: only programs covering this product (product_id from a stock card)."
+                  }
+                },
                 "required": []
               }
             }

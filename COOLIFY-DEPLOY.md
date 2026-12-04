@@ -73,3 +73,18 @@ seconds with cards. When at least one card is in stock, the page then sends
 writes a short recommendation from the shown cards, one sourced benefit via
 `get_policy`, and the "Thêm vào giỏ" call to action. Typed questions still go to
 the AI first. Advice turns are counted separately in /admin.
+
+## Khuyến mãi trên website (hermes-sales)
+
+The bot reads every Haravan program (`promotions`) that is enabled, running now
+and sold on the web channel, refreshed every 5 minutes, and matches it to
+products (by product, variant or collection). Stock cards show the program
+("🎁 Giảm 30% · … · đến 31/12") and the AI mentions it when closing.
+
+- `MERLY_PROMOTIONS_ENABLED=0` turns this off (default on when the Haravan token exists).
+- Discount codes are read only when Haravan marks them as shown on the website.
+  Haravan's docs do not name that field, so run in the hermes-sales terminal:
+  `cd /app/merly-adapter && python vendor/promotions.py --inspect` (read-only; lists programs, codes
+  and their true/false fields), find the field that is `true` only for the codes
+  shown on merlyshoes.com, and set `MERLY_DISCOUNT_WEB_FIELD=<that field>`.
+  Unset = no codes are mentioned.

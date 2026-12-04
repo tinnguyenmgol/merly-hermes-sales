@@ -16,7 +16,8 @@ ADVISE_TASK=(
  '(mỗi thẻ có nút "Thêm vào giỏ"). Viết MỘT tin ngắn 2–4 câu, xưng "em", gọi khách là "chị":\n'
  '1) Gợi ý 1–2 lựa chọn trong các thẻ vừa hiển thị và vì sao hợp (màu dễ phối, chiều cao gót, dịp dùng…). '
  'Chỉ dùng thông tin có trong thẻ/lịch sử; không khẳng định thêm điều gì về tồn kho.\n'
- '2) Gọi get_policy để lấy đúng MỘT quyền lợi có nguồn và nói ngắn gọn bằng lời của em — ưu tiên new_customer '
+ '2) Nếu thẻ có offers (chương trình khuyến mãi đang chạy cho mẫu đó) thì nói chương trình đó: mức giảm và hạn dùng. '
+ 'Nếu không có, gọi get_policy để lấy đúng MỘT quyền lợi có nguồn và nói ngắn gọn bằng lời của em — ưu tiên new_customer '
  '(tạo tài khoản khi đặt đơn để được giảm giá), nếu không có thì shipping hoặc size_exchange. Không bịa con số.\n'
  '3) Kết bằng lời mời chị bấm "Thêm vào giỏ" trên thẻ rồi "Thanh toán ngay".\n'
  'Không tra kho lại, không liệt kê lại toàn bộ thẻ, không dán link, không hỏi lại size.')

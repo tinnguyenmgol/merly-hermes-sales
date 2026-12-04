@@ -172,12 +172,16 @@ def get_policy(data):
 
 
 def get_promotions(data):
-    validate(data,{})
-    pairs=promotions.config()
-    if not pairs:return {'status':'publication_not_configured','offers':[],'shop_has_no_offers':False}
-    rows=promotions.load(pairs);now=datetime.now(timezone.utc)
-    items=[promotions.summary(row,resource,identity,now) for resource,identity,row in rows]
-    return {'status':'reference_only','offers':[item for item in items if item],'eligibility_confirmed':False,'stacking_confirmed':False}
+    """Programs running now on the website (and website-shown codes, when the
+    operator configured that flag). Reference only: no eligibility/stacking."""
+    validate(data,{'product_id':(int,1,10**16-1)})
+    if not promotions.enabled():return {'status':'publication_not_configured','offers':[],'shop_has_no_offers':False}
+    offers=promotions.current(wait=8)
+    if offers is None:return {'status':'source_unavailable'}
+    if 'product_id' in data:
+        offers=[o for o in offers if o['all_products'] or data['product_id'] in o['product_ids']]
+    return {'status':'reference_only','offers':[promotions.public(o) for o in offers[:12]],'eligibility_confirmed':False,'stacking_confirmed':False,
+            'note':'Giá cuối cùng tính ở bước thanh toán; không cộng dồn nếu Haravan không cho phép.'}
 
 TOOLS={f.__name__:f for f in [search_products,quote_variant,size_guide,get_policy,get_promotions]}
 def dispatch(name,data):
