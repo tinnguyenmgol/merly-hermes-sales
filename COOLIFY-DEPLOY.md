@@ -76,21 +76,21 @@ the AI first. Advice turns are counted separately in /admin.
 
 ## Khuyến mãi trên website (hermes-sales)
 
-The bot reads every Haravan program (`promotions`) that is enabled, running now
-and sold on the web channel, refreshed every 5 minutes, and matches it to
-products (by product, variant or collection). Stock cards show the program
-("🎁 Giảm 30% · … · đến 31/12") and the AI mentions it when closing.
+The bot follows the website's own promotion list: every 5 minutes it asks
+`https://merlyshoes.com/promotions.json` (the same list the Haravan "Display
+Promotion" app shows), which contains only programs and codes whose admin toggle
+"Hiển thị trên website" is on. Details (discount, dates, products) come from the
+Haravan Admin API; a program/code is used only if it is also enabled, running now,
+sold on the web channel, not time-window-only and not limited to a customer group.
+Turning "Hiển thị" on/off in Haravan is the only control; there is no manual list.
 
+- Stock cards show automatic programs ("🎁 Giảm 30% · … · đến 31/12"). Codes
+  (e.g. MER20NEW) are not put on cards; the AI names them and says to enter the
+  code at checkout.
+- If the website list cannot be read, the last good list is kept; before the first
+  successful read the bot says it cannot check promotions right now.
 - `MERLY_PROMOTIONS_ENABLED=0` turns this off (default on when the Haravan token exists).
-- Discount codes are read only when Haravan marks them as shown on the website.
-  Haravan's docs do not name that field, so run in the hermes-sales terminal:
-  `cd /app/merly-adapter && python vendor/promotions.py --inspect` (read-only; lists programs, codes
-  and their true/false fields), find the field that is `true` only for the codes
-  shown on merlyshoes.com, and set `MERLY_DISCOUNT_WEB_FIELD=<that field>`.
-  Unset = no codes are mentioned. (Checked 2026-12-04: Haravan codes carry no such
-  field and most are personal codes, so leave it unset.)
-- `--inspect` prints, for every program, whether the bot reads it and why not
-  (off, expired, gift/combo type, time-window only, customer group only, not on
-  web).
-- `--find-display-flag` compares programs/codes shown vs not shown on the
-  website (admin "Hiển thị" toggle) and prints the API field that separates them.
+- `cd /app/merly-adapter && python vendor/promotions.py --inspect` (read-only) prints
+  the website list, then for every Haravan program and every website code whether
+  the bot reads it and why not (not shown on website, off, expired, gift/combo
+  type, time-window only, customer group only, not on web).
