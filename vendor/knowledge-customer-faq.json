@@ -13,9 +13,9 @@
     "product_links": "Gửi đúng link sản phẩm trên https://merlyshoes.com do công cụ sản phẩm trả về. Không chỉ yêu cầu khách tự tìm, không đoán đường dẫn từ tên/ID và không thay bằng trang nội bộ.",
     "customer_support": "Merly tiếp nhận và kiểm tra vấn đề theo chính sách. Có thể cung cấp mã đơn và mô tả vấn đề; không gửi mật khẩu hay thông tin thanh toán nhạy cảm. Không hứa giảm thêm, bồi thường, đổi mới hoặc hoàn tiền khi chưa xác minh. Đổi size/bảo hành: https://care.merlyshoes.com Hotline/Zalo Merly: 0908 190 856; chỉ cung cấp khi phù hợp với nhu cầu hỗ trợ.",
     "store_hours": "Giờ hoạt động: 09:30 – 21:30, Thứ Hai đến Chủ Nhật. Nếu có thông báo vận hành mới hơn đã được xác minh thì ưu tiên thông báo mới.",
-    "store_address": "Địa chỉ cửa hàng được cung cấp: 876 Trường Sa, TP.HCM; 561 Lũy Bán Bích, TP.HCM. Tài liệu không nêu phường/quận; không tự bổ sung địa giới hoặc suy đoán chi nhánh ở một khu vực khác."
+    "store_address": "Merly có 2 cửa hàng tại TP.HCM: (1) 876 Trường Sa, P. Nhiêu Lộc (Q.3 cũ); (2) 561 Lũy Bán Bích, P. Phú Thạnh (Q. Tân Phú cũ), đúng như địa chỉ ghi trên website merlyshoes.com. Hotline/Zalo: 0908 190 856. Giờ mở cửa xem store_hours. Không tự ước lượng khoảng cách hay chi nhánh nào gần khách; nêu cả 2 địa chỉ để khách chọn, và có thể đề nghị kiểm tra mẫu/size còn ở chi nhánh khách định ghé."
   },
-  "revision": 3,
+  "revision": 4,
   "sources": [
     {
       "file": "01_MERLY_CHINH_SACH_BAN_HANG.md",
@@ -158,9 +158,9 @@
     ],
     "store_address": [
       {
-        "file": "01_MERLY_CHINH_SACH_BAN_HANG.md",
-        "version": "1.1",
-        "effective_date": "2026-09-21"
+        "file": "WEBSITE_STORE_BANNER",
+        "version": "1.0",
+        "effective_date": "2026-12-04"
       }
     ]
   }

@@ -97,3 +97,8 @@ def test_malformed_sales_soul_markers_fail_without_write(tmp_path):
     before=p.read_bytes()
     with pytest.raises(RuntimeError,match='markers'):run_sales.ensure_customer_policy_prompt(tmp_path)
     assert p.read_bytes()==before
+
+def test_store_address_has_wards_and_no_guessed_distances():
+    row=tools.get_policy({'topic':'store_address'})
+    assert row['status']=='approved' and row['sources'][0]['effective_date']=='2026-12-04'
+    assert 'P. Nhiêu Lộc' in row['text'] and 'P. Phú Thạnh' in row['text'] and 'Q.11' not in row['text']
