@@ -54,7 +54,11 @@ def summary(row,resource,identity,now,hint=None):
         cap=number(row['usage_limit']);used=number(row.get('times_used'))
         if cap>0 and used>=cap:return None
     kind=row.get('discount_type');value=number(row.get('value',0))
-    if kind=='percentage':
+    # Gift programs ("Mua 1 tặng 3", "Mua là có quà"): Haravan leaves the type
+    # empty or names it gift/buy_x_get_y; the program name says what is given.
+    gift=resource=='promotions' and (kind in (None,'') or (isinstance(kind,str) and re.search('gift|buy_x|bxgy',kind,re.I)))
+    if gift:benefit='Tặng kèm quà'
+    elif kind=='percentage':
         if not 0<value<=100:raise ValueError()
         benefit=f'Giảm {value.normalize():f}%'
     elif kind in ('fixed_amount','same_price'):
@@ -76,7 +80,7 @@ def summary(row,resource,identity,now,hint=None):
     if row.get('rule_customs') or row.get('applies_to_quantity') or row.get('promotion_apply_type'):notes.append('Có điều kiện bổ sung cần kiểm tra')
     if row.get('usage_limit'):notes.append('Có giới hạn lượt dùng; chưa cam kết còn lượt tại thanh toán')
     if end:notes.append('Mốc kết thúc theo Haravan: '+end.isoformat())
-    return {'label':label.strip(),'benefit':benefit,'notes':notes}
+    return {'label':label.strip(),'benefit':benefit,'notes':notes,**({'gift':True} if gift else {})}
 
 def load(pairs):
     key=tuple(pairs);now=time.monotonic()
@@ -273,7 +277,7 @@ def build(now=None):
         seen.add(key)
         end=date(row.get('ends_at'))
         notes=[n for n in item['notes'] if not n.startswith('Mốc kết thúc') and not n.startswith('Giới hạn sản phẩm')]
-        offers.append({'label':label[:120],'benefit':item['benefit'],'ends_on':_date_vn(end),'kind':'code' if resource=='discounts' else 'program',
+        offers.append({'label':label[:120],'benefit':item['benefit'],'ends_on':_date_vn(end),'kind':'code' if resource=='discounts' else 'gift' if item.get('gift') else 'program',
                        **({'code':row['code']} if resource=='discounts' and isinstance(row.get('code'),str) else {}),
                        'notes':notes,'all_products':covered is None,'product_ids':covered})
     return offers
@@ -308,10 +312,19 @@ def for_product(product_id,limit=2):
     offers=current() or []
     # Cards show automatic programs only; a code needs typing at checkout, so
     # the AI names it (get_promotions) instead of a card badge.
-    hit=[o for o in offers if o['kind']=='program' and (o['all_products'] or product_id in o['product_ids'])]
+    hit=[o for o in offers if o['kind'] in ('program','gift') and (o['all_products'] or product_id in o['product_ids'])]
     # Product-specific programs first: they are the reason to buy this model now.
     hit.sort(key=lambda o:(o['all_products'],))
     return [{'label':o['label'],'benefit':o['benefit'],'ends_on':o['ends_on']} for o in hit[:limit]]
+
+def nudge(product_ids,limit=3,wait=0):
+    """Owner rule (12/2026): the timed nudge after product cards names only
+    website-shown discount CODES and GIFT programs that cover the models the
+    customer just saw — never general price-cut programs (already on cards)."""
+    ids=set(product_ids)
+    hit=[o for o in current(wait) or [] if o['kind'] in ('code','gift') and (o['all_products'] or ids&set(o['product_ids'] or ()))]
+    hit.sort(key=lambda o:(o['kind']!='code',o['all_products']))
+    return [public(o) for o in hit[:limit]]
 
 def enabled():
     import os

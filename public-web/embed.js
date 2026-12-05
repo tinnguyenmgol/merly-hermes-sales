@@ -32,6 +32,7 @@
       .dot{position:absolute;right:-1px;top:-1px;width:11px;height:11px;border-radius:50%;background:#2fb36b;border:2px solid #fffaf4}
       .label small{display:block;font:500 11.5px/1.2 system-ui,-apple-system,sans-serif;color:#8a6a55;margin-top:2px}
       .pulse{animation:pulse 1.6s ease-out 3}
+      button.open.unread::after{content:"";position:absolute;top:2px;right:2px;width:14px;height:14px;border-radius:50%;background:#e0352b;border:2px solid #fff}
       @keyframes pulse{0%{box-shadow:0 8px 26px rgba(40,22,14,.35),0 0 0 0 rgba(201,139,94,.65)}100%{box-shadow:0 8px 26px rgba(40,22,14,.35),0 0 0 16px rgba(201,139,94,0)}}
       @media(hover:hover){button.open:hover{transform:translateY(-2px);box-shadow:0 12px 30px rgba(40,22,14,.4)}}
       .teaser{position:relative;max-width:min(290px,calc(100vw - 40px));margin:0 0 10px auto;padding:13px 34px 13px 14px;background:#fff;color:#3b2a20;border:1px solid #e4d3c4;border-radius:16px 16px 4px 16px;box-shadow:0 10px 30px rgba(40,22,14,.25);font:500 14.5px/1.4 system-ui,-apple-system,sans-serif;cursor:pointer;animation:rise .35s ease-out}
@@ -69,7 +70,7 @@
     const close=document.createElement('button');close.type='button';close.className='x';close.setAttribute('aria-label','Ẩn lời chào');close.textContent='×';
     teaser.append(logo,tText,cta,close);
     launch.append(button);
-    let frame=null;
+    let frame=null,everOpened=false;
     function seenTeaser(){try{sessionStorage.setItem(TEASER_KEY,'1');}catch{/* storage blocked */}}
     function toggle(open,source){
       if(open){teaser.hidden=true;seenTeaser();}
@@ -81,6 +82,7 @@
         panel.append(frame);
       }
       panel.hidden=!open;setLabel(open);button.setAttribute('aria-expanded',String(open));button.classList.remove('pulse');
+      if(open){button.classList.remove('unread');everOpened=true;if(frame&&frame.contentWindow)frame.contentWindow.postMessage({type:'merly:opened'},CHAT);}
       // Closed, the launcher sits below the shop's own popups (cart, menu,
       // image zoom); only the open chat panel goes on top of the page.
       host.style.setProperty('--merly-z',open?'2147483000':'999');
@@ -101,7 +103,7 @@
       try{const c=await (await fetch('/cart.js',{credentials:'same-origin',cache:'no-store'})).json();return Number.isSafeInteger(c.item_count)&&c.item_count>0;}catch{return false;}
     }
     if(!shown)setTimeout(async()=>{
-      if(!panel.hidden||await cartHasItems()||overlayOpen())return;
+      if(!panel.hidden||everOpened||await cartHasItems()||overlayOpen())return;
       teaser.hidden=false;setTimeout(hideTeaser,TEASER_SHOW);
     },TEASER_DELAY);
     document.addEventListener('click',event=>{
@@ -145,6 +147,9 @@
           let count=null;try{const c=await (await fetch('/cart.js',{credentials:'same-origin',cache:'no-store'})).json();if(Number.isSafeInteger(c.item_count)){count=c.item_count;refreshCartCount(count);}}catch{/* count is optional */}
           reply({type:'merly:cart-result',rid,ok:true,item_count:count});
         }catch{reply({type:'merly:cart-result',rid,ok:false});}
+      } else if(d.type==='merly:unread'){
+        // The chat sent an offer note while closed: a red dot invites a look.
+        if(panel.hidden){hideTeaser();button.classList.add('unread');button.setAttribute('aria-label','Mở trợ lý Merly: có tin nhắn ưu đãi mới');}
       } else if(d.type==='merly:go'&&(d.to==='cart'||d.to==='checkout')){
         location.href=d.to==='cart'?'/cart':'/checkout';
       }

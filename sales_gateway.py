@@ -22,6 +22,17 @@ ADVISE_TASK=(
  '3) Kết bằng lời mời chị bấm "Thêm vào giỏ" trên thẻ rồi "Thanh toán ngay".\n'
  'Không tra kho lại, không liệt kê lại toàn bộ thẻ, không dán link, không hỏi lại size.')
 
+NUDGE_MARK='(Ứng dụng chat tự gửi ưu đãi sau khi khách xem thẻ sản phẩm.)'
+def nudge_text(offers):
+    lines=['Chị ơi, mẫu chị vừa xem đang có thêm ưu đãi ạ:']
+    for o in offers:
+        until=' (đến '+o['ends_on']+')' if o.get('ends_on') else ''
+        if o['kind']=='code':lines.append('• Mã '+o['code']+': '+o['benefit']+until+', nhập mã ở bước thanh toán.')
+        else:lines.append('• '+o['label']+': tặng kèm quà'+until+'.')
+    if any(o['kind']=='code' for o in offers):lines.append('Mã có thể kèm điều kiện; hệ thống sẽ kiểm tra khi chị thanh toán.')
+    lines.append('Chị ưng mẫu nào thì bấm "Thêm vào giỏ" trên thẻ để giữ size nhé.')
+    return '\n'.join(lines)
+
 def lesson_api(env,result):
     """Owner "Dạy bot" API (behind the admin key): list, draft from a real
     conversation + feedback, edit, replay on past chats, switch on/off, delete."""
@@ -45,7 +56,7 @@ def lesson_api(env,result):
         if path=='/api/admin/lessons/delete':
             lessons.delete(lid);return result('200 OK',{'deleted':lid})
         return result('404 Not Found',{'error':'not_found'})
-    except lessons.LessonError as exc:return result('404 Not Found' if str(exc)=='not_found' else '400 Bad Request',{'error':str(exc)})
+    except lessons.LessonError as exc:return result('404 Not Found' if str(exc)=='not_found' else '400 Bad Request',{'error':str(exc),**({'detail':exc.detail} if exc.detail else {})})
     except (ValueError,TypeError,KeyError):return result('400 Bad Request',{'error':'invalid_request'})
     except hermes_client.HermesError as exc:return result('503 Service Unavailable',{'error':'writer_unavailable','reason':str(exc)[:40]})
     except (sqlite3.Error,OSError):
@@ -114,6 +125,9 @@ def application(env,start):
             if not isinstance(data['model_code'],str) or not 1<=len(data['model_code'])<=32 or type(data['size']) is not int or not 35<=data['size']<=43:raise ValueError()
             if 'color' in data and (not isinstance(data['color'],str) or not 1<=len(data['color'])<=40):raise ValueError()
         elif isinstance(data,dict) and data=={'advise':True}:pass
+        elif isinstance(data,dict) and set(data)=={'nudge','product_ids'} and data['nudge'] is True:
+            ids=data['product_ids']
+            if not isinstance(ids,list) or not 1<=len(ids)<=12 or any(type(i) is not int or not 1<=i<=10**16 for i in ids):raise ValueError()
         elif not isinstance(data,dict) or 'message' not in data or set(data)-{'message','fast'} or ('fast' in data and data['fast'] is not True) or not isinstance(data['message'],str) or not data['message'].strip() or len(data['message'])>1000:raise ValueError()
     except (ValueError,TypeError):return result('400 Bad Request',{'error':'invalid_message'})
     if not hermes_client.configured():return result('503 Service Unavailable',{'error':'hermes_not_approved_or_configured'})
@@ -121,9 +135,10 @@ def application(env,start):
     diagnostic_id=secrets.token_hex(8)
     sid=None
     advise=not probe and data=={'advise':True}
+    nudge=not probe and data.get('nudge') is True
     fast=not probe and data.get('fast') is True
-    visitor_message=ADVISE_MARK if advise else data['message'] if not probe else 'Tra tồn theo lựa chọn: '+json.dumps(data,ensure_ascii=False)
-    channel='probe' if probe else 'advise' if advise else 'web'
+    visitor_message=ADVISE_MARK if advise else NUDGE_MARK if nudge else data['message'] if not probe else 'Tra tồn theo lựa chọn: '+json.dumps(data,ensure_ascii=False)
+    channel='probe' if probe else 'advise' if advise else 'nudge' if nudge else 'web'
     def elapsed():return round((time.monotonic()-turn_started)*1000)
     try:
         token,sid=state.identity(env.get('HTTP_COOKIE'))
@@ -158,6 +173,13 @@ def application(env,start):
             # (owner request). The deterministic Haravan shortcut answers them only
             # when the AI is limited or fails, and always for the structured probe.
             if advise and not dialogue.claim_advice(sid):return result('409 Conflict',{'error':'nothing_to_advise'})
+            if nudge:
+                # Timed nudge after product cards (owner rule): website codes and
+                # gift programs for the models just shown; no AI call; once per session.
+                offers=hermes_client.nudge_offers(sorted(set(data['product_ids'])))
+                if not offers:return result('200 OK',{'nudge':False},token)
+                if not dialogue.claim_nudge(sid):return result('409 Conflict',{'error':'already_nudged'})
+                return deliver({'reply':nudge_text(offers),'engine':'promotions-nudge','nudge':True,'answer_mode':'native','needs_clarification':False,'lookup_incomplete':False})
             scope=None if advise else data if probe else explicit_stock.parse(data['message'])
             def shortcut():
                 with fast_limits.slot('STOCK') as available:

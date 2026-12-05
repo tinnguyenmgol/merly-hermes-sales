@@ -126,7 +126,7 @@ def test_inspect_explains_decisions_and_names_only_website_codes(shop,capsys):
     assert reasons['SẮC ĐỎ NOEL 30%']==(True,'đang chạy trên website')
     assert reasons['Hết hạn'][1]=='đã hết hạn' and reasons['Tắt'][1]=='đang tắt'
     assert reasons['Đang ẩn']==(False,'không bật "Hiển thị trên website"')
-    assert reasons['MUA 1 TẶNG 3'][1].startswith('loại ưu đãi') and reasons['Chỉ tại cửa hàng'][0] is False
+    assert reasons['MUA 1 TẶNG 3']==(True,'đang chạy trên website') and reasons['Chỉ tại cửa hàng'][0] is False
     assert '"ma": "NOEL10", "bot_doc": true' in out and 'NOIBO50' not in out
 
 def test_storefront_parses_the_website_list(monkeypatch):
@@ -178,3 +178,16 @@ def test_web_benefit_rules():
     assert b({'savings':50,'take_type':2,'discount_type':3})=='Ưu đãi phí vận chuyển'
     for bad in ({'savings':150,'take_type':2},{'savings':10,'take_type':9},{'savings':'x','take_type':1}):
         with pytest.raises(ValueError):b(bad)
+
+
+def test_gift_programs_read_and_nudge_picks_codes_and_gifts_only(shop):
+    shop['promotions']+=[program(30,'MUA 1 TẶNG 3',discount_type='',value=0,entitled_product_ids=[100],products_selection='product_prerequisite'),
+                         program(31,'Quà cho mẫu khác',discount_type='gift',value=0,entitled_product_ids=[999],products_selection='product_prerequisite')]
+    shop['website']+=[web('MUA 1 TẶNG 3'),web('Quà cho mẫu khác')]
+    offers={o['label']:o for o in load()}
+    assert offers['MUA 1 TẶNG 3']['kind']=='gift' and offers['MUA 1 TẶNG 3']['benefit']=='Tặng kèm quà'
+    picked=promotions.nudge([100])
+    kinds=[o['kind'] for o in picked]
+    assert kinds[0]=='code' and 'gift' in kinds and 'program' not in kinds
+    assert [o['label'] for o in picked if o['kind']=='gift']==['MUA 1 TẶNG 3']
+    assert promotions.attach([{'product_id':100}])[0]['offers'][0]['benefit'] in ('Tặng kèm quà','Giảm 20%','Giảm 30%')

@@ -15,14 +15,35 @@
     const d=e.data;if(!d||typeof d!=='object')return;
     if(d.type==='merly:hello'){parentOrigin=e.origin;for(const b of document.querySelectorAll('button.cart[hidden]'))b.hidden=false;}
     else if(d.type==='merly:cart-result'&&pending.has(d.rid)){pending.get(d.rid)(d);pending.delete(d.rid);}
+    // Chat reopened after an offer note arrived while closed: show that note.
+    else if(d.type==='merly:opened'&&nudge.el){const el=nudge.el;nudge.el=null;requestAnimationFrame(()=>el.scrollIntoView({block:'end'}));}
   });
   function event(name){if(!csrf)return;fetch('/api/public/event',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-Merly-CSRF':csrf},body:JSON.stringify({event:name})}).catch(()=>{});}
   function toParent(msg){if(parentOrigin)window.parent.postMessage(msg,parentOrigin);}
+  // Owner rule: web shoppers skim fast, so 10s after product cards appear —
+  // if the shopper has not typed, added to cart or been nudged — the chat sends
+  // the website discount codes / gift programs for those models (no AI call).
+  // If the chat is closed meanwhile, the page shows a dot on the chat button.
+  const NUDGE_AFTER=10000;
+
+  const nudge={timer:0,done:false,products:new Set(),
+    cancel(forever){clearTimeout(this.timer);this.timer=0;if(forever)this.done=true;},
+    arm(){if(this.done||!this.products.size)return;this.cancel();this.timer=setTimeout(()=>this.fire(),NUDGE_AFTER);},
+    async fire(){
+      this.timer=0;if(this.done||busy||!csrf||$('message').value.trim())return;
+      this.done=true;
+      try{const r=await fetch('/api/public/chat',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-Merly-CSRF':csrf},body:JSON.stringify({nudge:true,product_ids:[...this.products].slice(-12)})});
+        const d=r.ok?await r.json():null;
+        if(d&&d.nudge===true&&typeof d.reply==='string'&&d.reply.trim()){turn('assistant',d.reply,[]);const last=$('conversation').lastElementChild;if(last&&last.scrollIntoView)last.scrollIntoView({block:'nearest',behavior:'smooth'});this.el=last;toParent({type:'merly:unread'});}
+        else if(d&&d.nudge===false)this.done=false; // nothing for these models; later cards may qualify
+      }catch(_){/* a missed nudge is harmless */}
+    }};
   function cartButton(card,row){
     if(row.available!==true||!Number.isSafeInteger(row.variant_id)||row.variant_id<=0)return;
     const b=document.createElement('button');b.type='button';b.className='cart';b.textContent='Thêm vào giỏ';b.hidden=!parentOrigin;
     b.addEventListener('click',()=>{
       if(!parentOrigin||b.disabled)return;
+      nudge.cancel(true);
       b.disabled=true;b.textContent='Đang thêm…';
       const rid=Math.random().toString(36).slice(2);
       const done=result=>{
@@ -90,6 +111,7 @@
     const discovery=report.mode==='discovery';
     if (!Array.isArray(report.variants)) return;
     const rows=report.variants.filter(positive).slice(0,cardsLeft);if(!rows.length)return;cardsLeft-=rows.length;
+    for(const row of rows)if(Number.isSafeInteger(row.product_id)&&row.product_id>0)nudge.products.add(row.product_id);
     const panel=document.createElement('section');panel.className='stock';
     const criteria=report.criteria||{};
     const title=document.createElement('strong');title.textContent=discovery?'Kết quả theo yêu cầu · size '+criteria.size+ (criteria.heel_cm!==undefined?' · gót '+(Array.isArray(report.heel_range)?report.heel_range[0]+'–'+report.heel_range[1]:criteria.heel_cm)+'cm':'')+(criteria.color?' · '+criteria.color+(report.color_match==='family'?' (cả tông gần)':''):''):(report.model_code?'Mẫu '+report.model_code:'Lượt tra sản phẩm')+(report.size?' · size '+report.size:'');panel.append(title);
@@ -161,7 +183,7 @@
     catch { $('status').textContent='Chưa kết nối được, chị tải lại trang giúp em nhé.'; }
     controls();
   }
-  $('message').addEventListener('input',controls);
+  $('message').addEventListener('input',()=>{controls();if($('message').value.trim())nudge.cancel();});
   $('message').addEventListener('compositionstart',()=>{composing=true;});
   $('message').addEventListener('compositionend',()=>{composing=false;controls();});
   $('message').addEventListener('keydown',event=>{
@@ -171,12 +193,12 @@
   });
   $('chat').addEventListener('submit',async e=>{
     e.preventDefault();if(busy||composing||!csrf||!$('message').value.trim())return;
-    const message=$('message').value;if(!message.trim()||message.length>1000)return;const fast=nextFast;nextFast=false;let followUp=false;
+    const message=$('message').value;if(!message.trim()||message.length>1000)return;const fast=nextFast;nextFast=false;let followUp=false;nudge.cancel();const before=nudge.products.size;
     for(const old of document.querySelectorAll('.quick,.welcome .sizes'))old.remove();turn('user',message);$('message').value='';busy=true;controls();$('status').textContent='Merly đang trả lời, chị đợi em chút nhé…';
     const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),70000);
     try {const r=await fetch('/api/public/chat',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-Merly-CSRF':csrf},body:JSON.stringify(fast?{message,fast:true}:{message}),signal:abort.signal});let d;try{d=await r.json();}catch(_){throw publicError('Em đang gặp trục trặc nên chưa trả lời được ạ. Chị thử lại sau ít phút nhé.');}if(!r.ok)throw publicError(failure(d,r.status));if(!d||typeof d.reply!=='string'||!d.reply.trim())throw publicError('Em đang gặp trục trặc nên chưa trả lời được ạ. Chị thử lại sau ít phút nhé.');turn('assistant',d.reply,window.MerlyLinks?window.MerlyLinks.sources(d):[]);if(!d.needs_clarification&&(d.lookup_incomplete||d.answer_mode==='protocol_guard')&&typeof d.diagnostic_id==='string'&&/^[a-f0-9]{16}$/.test(d.diagnostic_id)){const note=document.createElement('small');note.className='diagnostic';note.textContent='Mã hỗ trợ: '+d.diagnostic_id;$('conversation').lastElementChild.append(document.createElement('br'),note);}cardsLeft=Number.isSafeInteger(d.listing?.limit)&&d.listing.limit>=1&&d.listing.limit<=12?d.listing.limit:4;if(window.MerlyMedia)window.MerlyMedia.reset();stock(d.stock_options);products(d.products);quotes(d.quotes);if(d.listing?.has_more_products){const more=document.createElement('small');more.textContent='Em đang gửi '+d.listing.shown_products+' trong '+d.listing.verified_positive_products+' mẫu còn hàng. Chị muốn xem thêm thì nhắn em nhé.';$('conversation').append(more);}$('status').textContent=d.needs_clarification?'Merly đang chờ chị trả lời.':d.lookup_incomplete?'Lượt tra chưa xong; chị không cần nhập lại yêu cầu.':'';followUp=fast&&d.advice_available===true;if(!followUp)quickReplies(d.suggestions);}
     catch(err){$('status').textContent=err.name==='AbortError'?'Em trả lời hơi lâu nên bị ngắt giữa chừng ạ. Chị đợi một chút rồi gửi lại giúp em nhé.':err.safeForPublic?err.message:'Chưa gửi được tin nhắn, chị kiểm tra kết nối mạng rồi thử lại giúp em nhé.';}
-    finally{clearTimeout(timer);if(followUp)await advise();busy=false;controls();}
+    finally{clearTimeout(timer);if(followUp)await advise();busy=false;controls();if(nudge.products.size>before)nudge.arm();}
   });
   session();
 })();

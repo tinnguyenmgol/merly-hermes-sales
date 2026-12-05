@@ -113,8 +113,21 @@ def claim_advice(key):
     finally:db.close()
 
 @state.serialized
+def claim_nudge(key):
+    """The timed promotion nudge is sent at most once per conversation."""
+    db=_db()
+    try:
+        with db:
+            db.execute('CREATE TABLE IF NOT EXISTS nudged(sid TEXT PRIMARY KEY,ts REAL NOT NULL)')
+            db.execute('DELETE FROM nudged WHERE ts<?',(time.time()-TTL,))
+            return db.execute('INSERT OR IGNORE INTO nudged VALUES(?,?)',(key,time.time())).rowcount==1
+    finally:db.close()
+
+@state.serialized
 def forget(key):
     db=_db()
     try:
-        with db:db.execute('DELETE FROM dialogue_v2 WHERE sid=?',(key,))
+        with db:
+            db.execute('DELETE FROM dialogue_v2 WHERE sid=?',(key,))
+            db.execute('CREATE TABLE IF NOT EXISTS nudged(sid TEXT PRIMARY KEY,ts REAL NOT NULL)');db.execute('DELETE FROM nudged WHERE sid=?',(key,))
     finally:db.close()
