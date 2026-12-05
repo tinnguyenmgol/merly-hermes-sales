@@ -17,7 +17,9 @@ PHONE=re.compile(r'\d[\d .-]{7,}\d')
 MONEY=re.compile(r'\d[\d.,]*\s*(?:k\b|đ|vnđ|vnd|nghìn|ngàn|triệu|%)',re.I)
 _lock=threading.Lock()
 
-class LessonError(ValueError):pass
+class LessonError(ValueError):
+    def __init__(self,code,detail=''):
+        super().__init__(code);self.detail=detail
 
 def path():
     import insights
@@ -79,7 +81,9 @@ WRITER=('Bạn giúp chủ shop giày Merly dạy trợ lý bán hàng. Đọc �
  'viết MỘT bài học là nguyên tắc hành xử chung (không phải câu trả lời mẫu, không lặp lại tên khách/địa chỉ/số điện thoại, '
  'không chứa giá, phần trăm, tồn kho hay chính sách cụ thể), tối đa 2 câu, tiếng Việt, bắt đầu bằng tình huống "Khi khách…". '
  'Nếu góp ý trùng hoặc mâu thuẫn với bài học hiện có thì ghi số bài học đó. Không gọi công cụ. '
- 'Chỉ trả về JSON một dòng: {"instruction":"...","conflicts":[số]}')
+ 'Trợ lý chỉ nói khi khách nhắn và chỉ có công cụ tra hàng, khuyến mãi, chính sách. Nếu góp ý đòi việc trợ lý tự không làm được '
+ 'bằng cách trả lời khác đi (tự gửi tin theo thời gian, đổi giao diện/nút, dữ liệu hay công cụ mới) thì KHÔNG viết bài học mà trả '
+ '{"feature_request":"tóm tắt yêu cầu trong 1 câu"}. Ngược lại chỉ trả về JSON một dòng: {"instruction":"...","conflicts":[số]}')
 
 def transcript(session,limit=12):
     import insights_report
@@ -99,6 +103,8 @@ def draft(session,feedback,writer):
     try:data=json.loads(match.group(0)) if match else None
     except ValueError:data=None
     if not isinstance(data,dict):raise LessonError('writer_invalid')
+    if isinstance(data.get('feature_request'),str) and data['feature_request'].strip():
+        raise LessonError('feature_request',' '.join(data['feature_request'].split())[:200])
     instruction=check(data.get('instruction'))
     conflicts=[c for c in data.get('conflicts') or [] if type(c) is int][:5]
     now=time.time()
@@ -145,10 +151,13 @@ def replay_cases(lesson):
     cases=[[r for r in transcript(lesson['session'],REPLAY_TURNS) if r['message']]]
     db=insights.connect(readonly=True)
     try:
-        others=[r[0] for r in db.execute("SELECT session FROM turns WHERE session!=? AND status='ok' AND channel='web' GROUP BY session ORDER BY max(ts) DESC LIMIT ?",(lesson['session'],REPLAY_SESSIONS))]
-        for s in others:
+        # Distinct openings only: the same first question twice tells nothing new.
+        seen={(cases[0][0]['message'] or '').strip().lower()} if cases[0] else set()
+        for (s,) in db.execute("SELECT session FROM turns WHERE session!=? AND status='ok' AND channel='web' GROUP BY session ORDER BY max(ts) DESC LIMIT 30",(lesson['session'],)).fetchall():
             r=db.execute("SELECT message,reply FROM turns WHERE session=? AND message IS NOT NULL ORDER BY turn LIMIT 1",(s,)).fetchone()
-            if r:cases.append([{'message':r[0],'reply':r[1]}])
+            if r and r[0].strip().lower() not in seen:
+                seen.add(r[0].strip().lower());cases.append([{'message':r[0],'reply':r[1]}])
+            if len(cases)>REPLAY_SESSIONS:break
     finally:db.close()
     return cases
 

@@ -74,8 +74,13 @@ def handle(env,start,forward):
         size=int(env.get('CONTENT_LENGTH','0'))
         if not 0<size<=8192:raise ValueError()
         data=json.loads(env['wsgi.input'].read(size))
-        # {'advise':true} asks for the AI advice that follows size-chip cards.
-        if data!={'advise':True}:
+        # {'advise':true} asks for the AI advice that follows size-chip cards;
+        # {'nudge':true,'product_ids':[...]} the timed offer note after cards.
+        nudge=isinstance(data,dict) and set(data)=={'nudge','product_ids'} and data['nudge'] is True
+        if nudge:
+            ids=data['product_ids']
+            if not isinstance(ids,list) or not 1<=len(ids)<=12 or any(type(i) is not int or not 1<=i<=10**16 for i in ids):raise ValueError()
+        elif data!={'advise':True}:
             if not isinstance(data,dict) or 'message' not in data or set(data)-{'message','consent','fast'}:raise ValueError()
             # Older open tabs can still send their genuinely checked legacy field.
             # New UI sends message only; never manufacture a consent claim.
@@ -87,7 +92,7 @@ def handle(env,start,forward):
     try:rate=state.resource('PUBLIC')
     except sqlite3.Error:return result('503 Service Unavailable',{'error':'unavailable','retry_automatically':False})
     if not rate['available']:return result('429 Too Many Requests',{'error':'public_rate_limit','retry_after':rate['retry_after']})
-    raw=json.dumps({'advise':True} if data=={'advise':True} else {'message':data['message'],**({'fast':True} if data.get('fast') is True else {})}).encode()
+    raw=json.dumps({'nudge':True,'product_ids':data['product_ids']} if nudge else {'advise':True} if data=={'advise':True} else {'message':data['message'],**({'fast':True} if data.get('fast') is True else {})}).encode()
     internal=dict(env,PATH_INFO='/api/chat',HTTP_AUTHORIZATION='Bearer '+os.environ['PILOT_ACCESS_KEY'],HTTP_COOKIE='merly_hermes_pilot='+token,CONTENT_LENGTH=str(len(raw)))
     internal['wsgi.input']=io.BytesIO(raw)
     captured={}

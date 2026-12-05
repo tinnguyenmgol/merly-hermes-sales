@@ -116,7 +116,7 @@
     if (body) { opt.method = 'POST'; opt.headers['Content-Type'] = 'application/json'; opt.body = JSON.stringify(body); }
     const r = await fetch('/api/admin/lessons' + path, opt);
     const data = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(LESSON_ERRORS[data.error] || data.error || ('mã ' + r.status));
+    if (!r.ok) throw new Error((LESSON_ERRORS[data.error] || data.error || ('mã ' + r.status)) + (data.detail ? ' — ' + data.detail : ''));
     return data;
   }
   const LESSON_ERRORS = {
@@ -124,6 +124,7 @@
     no_links_or_phones: 'Bài học không chứa link hoặc số điện thoại.', text_length: 'Bài học cần 10–500 ký tự.',
     feedback_length: 'Góp ý cần 5–1000 ký tự.', too_many_active: 'Đã đủ 20 bài học đang bật, hãy tắt bớt.',
     writer_unavailable: 'AI chưa viết được bài học, thử lại sau.', writer_invalid: 'AI viết bài học chưa đúng dạng, thử góp ý rõ hơn.',
+    feature_request: 'Góp ý này là yêu cầu tính năng (bot không tự làm được chỉ bằng cách trả lời khác đi), không dạy bằng bài học được. Hãy nhờ đội kỹ thuật làm',
     conversation_not_found: 'Không tìm thấy đoạn chat (có thể đã quá hạn lưu).', replay_running: 'Đang chạy thử, đợi xong đã.'
   };
   function teachForm(session) {
@@ -168,6 +169,7 @@
     if (l.replay_status === 'failed') c.append(el('p', 'warn', 'Chạy thử lỗi, thử lại sau.'));
     if (l.replay_status === 'done' && Array.isArray(l.replay)) {
       const det = el('details'); det.append(el('summary', '', 'Kết quả chạy thử (' + l.replay.length + ' đoạn chat)'));
+      det.append(el('p', 'hint', 'Lưu ý: chỗ khác nhau về còn/hết hàng có thể do tồn kho đã đổi từ lúc chat gốc, không phải do bài học.'));
       l.replay.forEach((conv, i) => {
         det.append(el('h4', '', i === 0 ? 'Đoạn chat được góp ý' : 'Đoạn chat khác #' + i));
         for (const t of conv) {
@@ -182,6 +184,21 @@
     }
     return c;
   }
+
+  // ---- Owner settings (tin nhắc ưu đãi)
+  async function settings() {
+    const f = $('settings'); let d;
+    try { const r = await fetch('/api/admin/settings', { headers: { Authorization: 'Bearer ' + key }, cache: 'no-store' }); if (!r.ok) throw new Error(); d = await r.json(); }
+    catch { $('settings-note').textContent = 'Chưa tải được cài đặt.'; return; }
+    for (const [k, v] of Object.entries(d.settings)) { const i = f.elements[k]; if (!i) continue; if (i.type === 'checkbox') i.checked = v; else i.value = v; }
+  }
+  $('settings').addEventListener('submit', async e => {
+    e.preventDefault(); const f = e.target; const body = {};
+    for (const i of f.querySelectorAll('input[name]')) body[i.name] = i.type === 'checkbox' ? i.checked : Number(i.value);
+    if (!Number.isInteger(body.nudge_after_seconds) || body.nudge_after_seconds < 5 || body.nudge_after_seconds > 60) { $('settings-note').textContent = 'Thời gian 5–60 giây.'; return; }
+    try { const r = await fetch('/api/admin/settings', { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); if (!r.ok) throw new Error(); $('settings-note').textContent = 'Đã lưu lúc ' + new Date().toLocaleTimeString('vi-VN'); }
+    catch { $('settings-note').textContent = 'Lưu chưa được, thử lại.'; }
+  });
 
   async function load() {
     status('Đang tải…');
@@ -201,7 +218,7 @@
     bars('models', d.models); bars('outcomes', d.outcomes); bars('topics', d.policy_topics); bars('failures', d.failure_reasons, { warn: true }); bars('incomplete', d.incomplete_reasons, { warn: true });
     chats('review', d.review_sessions, d.conversations || {}, d.reasons || {});
     chats('recent', d.recent_sessions, d.conversations || {}, d.reasons || {});
-    lessons();
+    lessons(); settings();
     $('footer').textContent = (d.no_data ? 'Chưa có lượt chat nào được ghi. ' : '') + 'Số điện thoại, email và dãy số dài đã được che. Dữ liệu tự xoá sau ' + (d.retention_days || 30) + ' ngày.';
     status('Cập nhật lúc ' + new Date().toLocaleTimeString('vi-VN'));
   }

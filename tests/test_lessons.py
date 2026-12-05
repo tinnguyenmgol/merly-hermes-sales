@@ -116,3 +116,19 @@ def test_admin_page_has_teach_ui():
     from pathlib import Path
     root=Path(gateway.__file__).with_name('pilot-web')
     assert 'id="lessons"' in (root/'admin.html').read_text() and 'teachForm(s)' in (root/'admin.js').read_text()
+
+def test_feature_request_is_not_turned_into_a_lesson(chatted,monkeypatch):
+    with pytest.raises(lessons.LessonError) as e:
+        lessons.draft(chatted,'sau 10 giây tự gửi ưu đãi',writer_returning('{"feature_request":"Tự gửi ưu đãi sau 10 giây khi khách còn trên trang"}'))
+    assert str(e.value)=='feature_request' and 'sau 10 giây' in e.value.detail
+    monkeypatch.setattr(client,'write_lesson',writer_returning('{"feature_request":"Tự gửi ưu đãi theo thời gian"}'))
+    r=post('/api/admin/lessons/draft',{'session':chatted,'feedback':'sau 10 giây tự gửi ưu đãi'})
+    assert r['status'].startswith('400') and r['body']=={'error':'feature_request','detail':'Tự gửi ưu đãi theo thời gian'}
+
+def test_replay_skips_duplicate_openings(chatted,monkeypatch):
+    for msg in ('mã 1514 size 35 còn màu gì','mã 1514 size 35 còn màu gì','Size 39'):
+        a=call(msg)  # new visitor each time (no cookie)
+    lid=lessons.draft(chatted,'đừng hỏi phường',writer_returning(json.dumps({'instruction':RULE})))['id']
+    cases=lessons.replay_cases(lessons.get(lid))
+    firsts=[c[0]['message'] for c in cases[1:]]
+    assert sorted(firsts)==['Size 39','mã 1514 size 35 còn màu gì']

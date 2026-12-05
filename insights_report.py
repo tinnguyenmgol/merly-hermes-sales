@@ -106,7 +106,7 @@ def summarize(turns,found,chats=5,events=()):
         if s['positive_skus']>0 and s['outcome'] in ('partial','source_error','unverified','catalog_loading'):s['outcome']='partial_available'
     # Advice turns follow a size-chip card result automatically; they are not
     # customer questions, so they stay out of turn/speed counts.
-    advice=[t for t in turns if t.get('channel')=='advise'];turns=[t for t in turns if t.get('channel')!='advise']
+    advice=[t for t in turns if t.get('channel')=='advise'];nudges=[t for t in turns if t.get('channel')=='nudge'];turns=[t for t in turns if t.get('channel') not in ('advise','nudge')]
     ok=[t for t in turns if t['status']=='ok'];failed=[t for t in turns if t['status']=='failed'];limited=[t for t in turns if t['status']=='limited']
     topics=Counter(TOPIC.get(x,x) for t in ok+[a for a in advice if a['status']=='ok'] for x in json.loads(t['policy_topics'] or '[]'))
     search_turns={s['turn_id'] for s in found}
@@ -130,7 +130,7 @@ def summarize(turns,found,chats=5,events=()):
         'failure_reasons':[[REASON.get(r,r),c] for r,c in Counter(t['reason'] for t in failed+limited).most_common()],
         'quick_stock':sum(1 for t in ok if t['engine']=='haravan-readonly'),'ai':sum(1 for t in ok if t['engine']=='hermes'),
         'median_seconds':round(statistics.median(t['elapsed_ms'] for t in ok if t['elapsed_ms'] is not None)/1000,1) if any(t['elapsed_ms'] is not None for t in ok) else None,
-        'advice_turns':sum(1 for a in advice if a['status']=='ok'),'advice_failed':sum(1 for a in advice if a['status']!='ok'),
+        'advice_turns':sum(1 for a in advice if a['status']=='ok'),'nudge_turns':len(nudges),'advice_failed':sum(1 for a in advice if a['status']!='ok'),
         'product_search_turns':len(search_turns),'clarification_turns':sum(t['needs_clarification'] for t in ok),
         'policy_topics':topics.most_common(),
         'sizes':top('size'),'colors':top('color'),'categories':top('category'),'heels':top('heel_cm',lambda v:f'{v:g}cm'),

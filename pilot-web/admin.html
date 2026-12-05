@@ -53,6 +53,16 @@
     <article><h2>Lý do tra kho chưa đủ</h2><div id="incomplete" class="bars"></div></article>
   </div>
 
+  <article class="highlight" id="settings-box"><h2>Tin nhắc ưu đãi</h2><p class="hint">Sau khi khách thấy thẻ sản phẩm mà chưa thêm vào giỏ, chat gửi một tin về mã giảm giá / quà tặng đang hiển thị trên web cho đúng mẫu đó (tối đa 1 lần mỗi phiên). Thay đổi có hiệu lực ngay.</p>
+    <form id="settings" class="settings">
+      <label><input type="checkbox" name="nudge_enabled"> Bật tin nhắc</label>
+      <label>Gửi sau <input type="number" name="nudge_after_seconds" min="5" max="60" inputmode="numeric"> giây</label>
+      <label><input type="checkbox" name="nudge_codes"> Mã giảm giá</label>
+      <label><input type="checkbox" name="nudge_gifts"> Chương trình tặng kèm</label>
+      <label><input type="checkbox" name="nudge_ai"> AI viết câu nhắc (tắt = dùng câu mẫu)</label>
+      <button type="submit" class="primary">Lưu</button> <small class="hint" id="settings-note"></small>
+    </form></article>
+
   <article class="highlight" id="lessons-box"><h2>Dạy bot</h2><p class="hint">Góp ý trên một đoạn chat bên dưới → AI viết thành nguyên tắc → bấm "Chạy thử" để xem bot trả lời lại → "Bật". Bài học chỉ dạy cách tư vấn; giá, tồn kho, khuyến mãi, chính sách vẫn lấy từ nguồn riêng. <b id="lessons-count"></b></p><div id="lessons"></div></article>
 
   <article><h2>Đoạn chat cần xem lại</h2><p class="hint">Lượt lỗi hoặc bot chưa trả lời trọn.</p><div id="review"></div></article>

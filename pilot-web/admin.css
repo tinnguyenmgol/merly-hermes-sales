@@ -34,3 +34,4 @@ article h3{font-size:.95rem;margin:14px 0 6px}
 button.primary{background:#5f7a4f;color:#fff}button.danger{background:#fff;color:#a33;border:1px solid #e3b5b5}
 .compare{display:grid;grid-template-columns:1fr 1fr;gap:6px}.msg.before{opacity:.75}.warn{color:#a33}
 @media (max-width:560px){.compare{grid-template-columns:1fr}}
+.settings{display:grid;gap:10px}.settings label{display:flex;align-items:center;gap:8px;min-height:40px}.settings input[type=number]{width:72px;font:inherit;padding:6px;border:1px solid #d8c8b8;border-radius:8px}.settings input[type=checkbox]{width:22px;height:22px}

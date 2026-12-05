@@ -46,7 +46,7 @@ def clean_variant(row,size):
     if offers:result['offers']=offers
     return result
 
-BENEFIT=re.compile(r'(?:Giảm [0-9]{1,3}(?:\.[0-9]+)?%|Giảm [0-9.]{1,15}đ|Đồng giá [0-9.]{1,15}đ|Ưu đãi phí vận chuyển)')
+BENEFIT=re.compile(r'(?:Giảm [0-9]{1,3}(?:\.[0-9]+)?%|Giảm [0-9.]{1,15}đ|Đồng giá [0-9.]{1,15}đ|Ưu đãi phí vận chuyển|Tặng kèm quà)')
 def clean_offers(value):
     """Website programs attached to a row; malformed entries are dropped."""
     out=[]

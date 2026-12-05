@@ -158,6 +158,29 @@ def probe_stock(scope,timeout=30):
     except Exception:raise HermesError('stock_probe_unavailable') from None
 
 
+CODE=re.compile(r'[A-Za-z0-9_-]{2,40}')
+def nudge_offers(product_ids):
+    """Website codes + gift programs covering these products (no model call)."""
+    if not configured():raise HermesError('sales_not_approved_or_configured')
+    req=urllib.request.Request('http://hermes-sales:8644/nudge',data=json.dumps({'product_ids':product_ids}).encode(),headers={'Authorization':'Bearer '+os.environ['HERMES_SALES_API_KEY'],'Content-Type':'application/json'},method='POST')
+    try:
+        with urllib.request.build_opener(NoRedirect).open(req,timeout=8) as r:raw=r.read(65537)
+        if len(raw)>65536:raise ValueError()
+        offers=json.loads(raw)['offers']
+        if not isinstance(offers,list):raise ValueError()
+    except Exception:raise HermesError('stock_probe_unavailable') from None
+    from stock_report import clean_offers
+    out=[]
+    for o in offers[:3]:
+        if not isinstance(o,dict) or o.get('kind') not in ('code','gift'):continue
+        clean=clean_offers([o])
+        if not clean:continue
+        if o['kind']=='code':
+            if not isinstance(o.get('code'),str) or not CODE.fullmatch(o['code']):continue
+            clean[0]['code']=o['code']
+        out.append({**clean[0],'kind':o['kind']})
+    return out
+
 def search_catalog(scope):
     """Fixed authenticated catalog-only endpoint; never an inference call."""
     if not configured():raise HermesError('sales_not_approved_or_configured')

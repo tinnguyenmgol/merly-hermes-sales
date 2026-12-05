@@ -86,3 +86,14 @@ def test_catalog_client_reads_real_http_without_inference(http_probe,configured,
     r=c.search_catalog({'heel_cm':5.0,'size':38,'limit':4})
     assert r['model_called'] is False and r['stock_checked'] is False
     assert 'chưa đủ dữ liệu' in r['reply'] and 'không phải kết luận hết hàng' in r['reply']
+
+def test_nudge_endpoint_validates_and_answers(http_probe,monkeypatch):
+    import promotions
+    url=http_probe.replace('/stock','/nudge')
+    monkeypatch.setattr(promotions,'enabled',lambda:True)
+    monkeypatch.setattr(promotions,'nudge',lambda ids,wait=0:[{'kind':'code','code':'X1','label':'X1','benefit':'Giảm 10%','ids':ids}])
+    assert fetch(url,{'product_ids':[1,2]})==(200,{'offers':[{'kind':'code','code':'X1','label':'X1','benefit':'Giảm 10%','ids':[1,2]}]})
+    for bad in ({'product_ids':[]},{'product_ids':['1']},{'product_ids':[1],'x':1},{}):assert fetch(url,bad)[0]==400
+    assert fetch(url,{'product_ids':[1]},'wrong')[0]==401
+    monkeypatch.setattr(promotions,'enabled',lambda:False)
+    assert fetch(url,{'product_ids':[1]})==(200,{'offers':[]})
