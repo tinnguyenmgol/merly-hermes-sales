@@ -31,6 +31,9 @@ def connect():
     db.execute('''CREATE TABLE IF NOT EXISTS lessons(id INTEGER PRIMARY KEY,created REAL NOT NULL,updated REAL NOT NULL,
         status TEXT NOT NULL,session TEXT,feedback TEXT NOT NULL,instruction TEXT NOT NULL,
         replay_status TEXT NOT NULL DEFAULT 'none',replay TEXT,activated REAL)''')
+    cols={r[1] for r in db.execute('PRAGMA table_info(lessons)')}
+    for col in ('policy_topics','policy_note'):
+        if col not in cols:db.execute(f'ALTER TABLE lessons ADD COLUMN {col} TEXT')
     return db
 
 def check(text):
@@ -44,18 +47,19 @@ def check(text):
     return text
 
 def row(r):
-    keys=('id','created','updated','status','session','feedback','instruction','replay_status','replay','activated')
+    keys=('id','created','updated','status','session','feedback','instruction','replay_status','replay','activated','policy_topics','policy_note')
     out=dict(zip(keys,r));out['replay']=json.loads(out['replay']) if out['replay'] else None
+    out['policy_topics']=json.loads(out['policy_topics']) if out['policy_topics'] else []
     return out
 
 def listing():
     db=connect()
-    try:return [row(r) for r in db.execute('SELECT id,created,updated,status,session,feedback,instruction,replay_status,replay,activated FROM lessons ORDER BY status="active" DESC,updated DESC LIMIT 100')]
+    try:return [row(r) for r in db.execute('SELECT id,created,updated,status,session,feedback,instruction,replay_status,replay,activated,policy_topics,policy_note FROM lessons ORDER BY status="active" DESC,updated DESC LIMIT 100')]
     finally:db.close()
 
 def get(lid):
     db=connect()
-    try:r=db.execute('SELECT id,created,updated,status,session,feedback,instruction,replay_status,replay,activated FROM lessons WHERE id=?',(lid,)).fetchone()
+    try:r=db.execute('SELECT id,created,updated,status,session,feedback,instruction,replay_status,replay,activated,policy_topics,policy_note FROM lessons WHERE id=?',(lid,)).fetchone()
     finally:db.close()
     if not r:raise LessonError('not_found')
     return row(r)
@@ -78,12 +82,30 @@ def context(override=None):
             'nếu mâu thuẫn thì theo công cụ/chính sách):\n'+lines)
 
 WRITER=('Bạn giúp chủ shop giày Merly dạy trợ lý bán hàng. Đọc đoạn hội thoại và góp ý của chủ shop, '
- 'viết MỘT bài học là nguyên tắc hành xử chung (không phải câu trả lời mẫu, không lặp lại tên khách/địa chỉ/số điện thoại, '
- 'không chứa giá, phần trăm, tồn kho hay chính sách cụ thể), tối đa 2 câu, tiếng Việt, bắt đầu bằng tình huống "Khi khách…". '
+ 'viết MỘT bài học là nguyên tắc hành xử chung (không phải câu trả lời mẫu, không lặp lại tên khách/địa chỉ/số điện thoại), '
+ 'tối đa 2 câu, tiếng Việt, bắt đầu bằng tình huống "Khi khách…". '
+ 'QUAN TRỌNG: giữ đúng ý và mức nhấn mạnh của chủ shop (chủ shop muốn chủ động nói gì thì bài học phải bảo trợ lý chủ động nói điều đó); '
+ 'không làm yếu đi, không thêm điều kiện hay sự dè dặt mà chủ shop không nói. '
+ 'Không chép con số (giá, %, số tiền) vào bài học: thay bằng nguồn trợ lý đã có — giá lấy từ thẻ/công cụ tra hàng, '
+ 'ưu đãi và chính sách thì ghi "theo chính sách <tên chủ đề>" với tên chủ đề trong danh sách CHÍNH SÁCH ĐÃ DUYỆT bên dưới. '
+ 'Nếu số liệu chủ shop nêu KHÁC chính sách đã duyệt thì ghi rõ chỗ khác vào "policy_mismatch" (để chủ shop sửa chính sách); nếu khớp thì để null. '
  'Nếu góp ý trùng hoặc mâu thuẫn với bài học hiện có thì ghi số bài học đó. Không gọi công cụ. '
  'Trợ lý chỉ nói khi khách nhắn và chỉ có công cụ tra hàng, khuyến mãi, chính sách. Nếu góp ý đòi việc trợ lý tự không làm được '
  'bằng cách trả lời khác đi (tự gửi tin theo thời gian, đổi giao diện/nút, dữ liệu hay công cụ mới) thì KHÔNG viết bài học mà trả '
- '{"feature_request":"tóm tắt yêu cầu trong 1 câu"}. Ngược lại chỉ trả về JSON một dòng: {"instruction":"...","conflicts":[số]}')
+ '{"feature_request":"tóm tắt yêu cầu trong 1 câu"}. Ngược lại chỉ trả về JSON một dòng: '
+ '{"instruction":"...","policy_topics":["tên chủ đề"],"policy_mismatch":null,"conflicts":[số]}')
+
+def policies():
+    """Approved policy topics with their text, so the writer can point a
+    lesson at the right source and spot figures that disagree with it."""
+    import policy_knowledge
+    try:documents=policy_knowledge.load(Path(__file__).parent)
+    except (policy_knowledge.InvalidKnowledge,OSError):return {}
+    out={}
+    for topic in policy_knowledge.TOPICS:
+        row=policy_knowledge.resolve(documents,topic)
+        if row.get('status')=='approved' and isinstance(row.get('text'),str):out[topic]=' '.join(row['text'].split())[:400]
+    return out
 
 def transcript(session,limit=12):
     import insights_report
@@ -98,7 +120,9 @@ def draft(session,feedback,writer):
     rows=transcript(session)
     chat='\n'.join(f"Khách: {r['message'] or ''}\nBot: {(r['reply'] or '[không trả lời được]')[:800]}" for r in rows)
     current='\n'.join(f'{i}. {t}' for i,t in enumerate(active(),1)) or '(chưa có)'
-    raw=writer(WRITER,f'HỘI THOẠI:\n{chat}\n\nBÀI HỌC HIỆN CÓ:\n{current}\n\nGÓP Ý CỦA CHỦ SHOP:\n{feedback.strip()}')
+    known=policies()
+    approved='\n'.join(f'- {k}: {v}' for k,v in known.items()) or '(chưa có)'
+    raw=writer(WRITER,f'HỘI THOẠI:\n{chat}\n\nCHÍNH SÁCH ĐÃ DUYỆT:\n{approved}\n\nBÀI HỌC HIỆN CÓ:\n{current}\n\nGÓP Ý CỦA CHỦ SHOP:\n{feedback.strip()}')
     match=re.search(r'\{.*\}',raw or '',re.S)
     try:data=json.loads(match.group(0)) if match else None
     except ValueError:data=None
@@ -107,11 +131,14 @@ def draft(session,feedback,writer):
         raise LessonError('feature_request',' '.join(data['feature_request'].split())[:200])
     instruction=check(data.get('instruction'))
     conflicts=[c for c in data.get('conflicts') or [] if type(c) is int][:5]
+    topics=[t for t in data.get('policy_topics') or [] if isinstance(t,str) and t in known][:4]
+    mismatch=data.get('policy_mismatch')
+    note=' '.join(mismatch.split())[:300] if isinstance(mismatch,str) and mismatch.strip() else None
     now=time.time()
     with _lock:
         db=connect()
         try:
-            with db:cur=db.execute("INSERT INTO lessons(created,updated,status,session,feedback,instruction) VALUES(?,?,'draft',?,?,?)",(now,now,session,feedback.strip(),instruction))
+            with db:cur=db.execute("INSERT INTO lessons(created,updated,status,session,feedback,instruction,policy_topics,policy_note) VALUES(?,?,'draft',?,?,?,?,?)",(now,now,session,feedback.strip(),instruction,json.dumps(topics),note))
             lid=cur.lastrowid
         finally:db.close()
     return {**get(lid),'conflicts':conflicts}
