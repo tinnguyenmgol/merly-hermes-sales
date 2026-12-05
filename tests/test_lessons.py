@@ -132,3 +132,20 @@ def test_replay_skips_duplicate_openings(chatted,monkeypatch):
     cases=lessons.replay_cases(lessons.get(lid))
     firsts=[c[0]['message'] for c in cases[1:]]
     assert sorted(firsts)==['Size 39','mã 1514 size 35 còn màu gì']
+
+def test_writer_sees_policies_keeps_intent_and_flags_mismatch(chatted):
+    seen={}
+    raw=json.dumps({'instruction':'Khi khách hỏi giá một mẫu, nói giá trên thẻ rồi chủ động mời tạo tài khoản thành viên để được giảm theo chính sách loyalty và new_customer.',
+                    'policy_topics':['loyalty','new_customer','made_up'],'policy_mismatch':'Góp ý nói 5%–25%, chính sách cao nhất 20%'})
+    out=lessons.draft(chatted,'nói giá chưa giảm rồi mời tạo tài khoản thành viên giảm 5%-25%',writer_returning(raw,seen))
+    assert 'CHÍNH SÁCH ĐÃ DUYỆT' in seen['body'] and '- loyalty: ' in seen['body'] and 'Platinum+' in seen['body']
+    assert 'giữ đúng ý và mức nhấn mạnh' in seen['instructions'] and 'không làm yếu đi' in seen['instructions']
+    assert out['policy_topics']==['loyalty','new_customer'] and out['policy_note'].startswith('Góp ý nói 5%')
+    assert lessons.listing()[0]['policy_topics']==['loyalty','new_customer']
+
+def test_old_lessons_table_gains_policy_columns(configured):
+    import sqlite3
+    p=lessons.path();p.parent.mkdir(parents=True,exist_ok=True)
+    db=sqlite3.connect(p);db.execute("CREATE TABLE lessons(id INTEGER PRIMARY KEY,created REAL NOT NULL,updated REAL NOT NULL,status TEXT NOT NULL,session TEXT,feedback TEXT NOT NULL,instruction TEXT NOT NULL,replay_status TEXT NOT NULL DEFAULT 'none',replay TEXT,activated REAL)")
+    db.execute("INSERT INTO lessons(created,updated,status,feedback,instruction) VALUES(1,1,'active','x','Khi khách hỏi, trả lời ngắn gọn.')");db.commit();db.close()
+    assert lessons.listing()[0]['policy_topics']==[] and lessons.active()==['Khi khách hỏi, trả lời ngắn gọn.']

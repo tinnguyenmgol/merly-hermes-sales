@@ -152,11 +152,16 @@
     if (d.lessons.some(l => l.replay_status === 'running')) polling = setTimeout(lessons, 5000);
   }
   const STATUS = { draft: 'Nháp', active: 'Đang bật', off: 'Đã tắt' };
+  const POLICY_NAMES = { shipping: 'giao hàng', size_exchange: 'đổi size', warranty: 'bảo hành', store_hours: 'giờ mở cửa', store_address: 'địa chỉ cửa hàng',
+    sale_returns: 'đổi trả hàng giảm giá', new_customer: 'ưu đãi khách mới', loyalty: 'hạng thành viên', business_orders: 'đơn doanh nghiệp',
+    tiktok_exchange: 'đổi hàng TikTok', product_links: 'link sản phẩm', customer_support: 'hỗ trợ khách' };
   function lessonCard(l) {
     const c = el('div', 'lesson ' + l.status);
     const head = el('div', 'lesson-head'); head.append(el('span', 'badge ' + l.status, STATUS[l.status] || l.status), el('small', '', new Date(l.updated * 1000).toLocaleString('vi-VN')));
     const text = el('textarea'); text.value = l.instruction; text.maxLength = 500; text.rows = 3;
     c.append(head, text, el('p', 'hint', 'Góp ý gốc: ' + l.feedback));
+    if (l.policy_topics && l.policy_topics.length) c.append(el('p', 'hint', 'Số liệu lấy từ chính sách: ' + l.policy_topics.map(t => POLICY_NAMES[t] || t).join(', ')));
+    if (l.policy_note) c.append(el('p', 'warn', '⚠️ Số liệu trong góp ý khác chính sách đã duyệt: ' + l.policy_note + ' — bot sẽ nói theo chính sách; muốn đổi thì cập nhật chính sách.'));
     const row = el('div', 'actions'); const msg = el('small', 'hint', '');
     const act = (label, fn, cls) => { const b = el('button', cls || '', label); b.type = 'button'; b.addEventListener('click', async () => { b.disabled = true; try { await fn(); lessons(); } catch (err) { msg.textContent = err.message; b.disabled = false; } }); row.append(b); };
     act('Lưu sửa', () => api('/edit', { id: l.id, instruction: text.value }));
