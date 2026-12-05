@@ -3,7 +3,7 @@ import hmac,json,os,time,secrets,logging,re,sqlite3
 from pathlib import Path
 import hermes_client,state
 import explicit_stock,fast_limits,dialogue
-import public_chat,customer_listing,learning_events,insights,quick_replies
+import public_chat,customer_listing,learning_events,insights,quick_replies,owner_settings
 LOGGER=logging.getLogger('merly.gateway')
 LOGGER.setLevel(logging.INFO)
 if not LOGGER.hasHandlers():LOGGER.addHandler(logging.StreamHandler())
@@ -32,6 +32,42 @@ def nudge_text(offers):
     if any(o['kind']=='code' for o in offers):lines.append('Mã có thể kèm điều kiện; hệ thống sẽ kiểm tra khi chị thanh toán.')
     lines.append('Chị ưng mẫu nào thì bấm "Thêm vào giỏ" trên thẻ để giữ size nhé.')
     return '\n'.join(lines)
+
+def nudge_task(offers):
+    lines=[]
+    for o in offers:
+        until=', hạn đến '+o['ends_on'] if o.get('ends_on') else ''
+        lines.append('- Mã '+o['code']+': '+o['benefit']+until if o['kind']=='code' else '- Chương trình "'+o['label']+'": tặng kèm quà'+until)
+    return ('[Ứng dụng chat gửi, không phải lời khách gõ] Khách đã xem các thẻ sản phẩm còn hàng một lúc mà chưa thêm vào giỏ. '
+            'Viết MỘT tin ngắn 2–3 câu, xưng "em", gọi khách là "chị", giới thiệu đúng các ưu đãi dưới đây cho mẫu chị vừa xem. '
+            'Giữ nguyên mã, mức giảm và hạn; không thêm ưu đãi nào khác; với mã thì nhắc nhập ở bước thanh toán và có thể kèm điều kiện. '
+            'Kết bằng lời mời bấm "Thêm vào giỏ" trên thẻ. Không gọi công cụ, không dán link, không liệt kê lại thẻ.\n'+'\n'.join(lines))
+
+def nudge_faithful(text,offers):
+    """Use the AI wording only if every code and every number it was given
+    survives verbatim (otherwise the template is sent)."""
+    if not isinstance(text,str) or not 20<=len(text)<=700 or re.search(r'https?://|www\.',text):return False
+    allowed=set()
+    for o in offers:
+        if o['kind']=='code' and o['code'].lower() not in text.lower():return False
+        for number in re.findall(r'[0-9][0-9.]*',o['benefit']):
+            allowed.add(number)
+            if not re.search(r'(?<![0-9A-Za-z.])'+re.escape(number)+r'(?![0-9A-Za-z])',text):return False
+    # No discount figure the offers did not give (e.g. an invented "giảm 30%").
+    for number in re.findall(r'(?<![0-9A-Za-z.])([0-9][0-9.]*)\s*(?:%|đ|k\b|nghìn|ngàn)',text):
+        if number not in allowed:return False
+    return True
+
+def settings_api(env,result):
+    try:
+        if env.get('REQUEST_METHOD')=='GET':return result('200 OK',{'settings':owner_settings.get(),'limits':{k:list(v) for k,v in owner_settings.LIMITS.items()}})
+        if env.get('REQUEST_METHOD')!='POST' or env.get('CONTENT_TYPE','').split(';')[0]!='application/json':return result('400 Bad Request',{'error':'invalid_request'})
+        n=int(env.get('CONTENT_LENGTH','0'))
+        if not 0<n<=1024:raise ValueError()
+        return result('200 OK',{'settings':owner_settings.update(json.loads(env['wsgi.input'].read(n)))})
+    except owner_settings.SettingsError as exc:return result('400 Bad Request',{'error':str(exc)})
+    except (ValueError,TypeError):return result('400 Bad Request',{'error':'invalid_request'})
+    except (sqlite3.Error,OSError):return result('503 Service Unavailable',{'error':'settings_unavailable'})
 
 def lesson_api(env,result):
     """Owner "Dạy bot" API (behind the admin key): list, draft from a real
@@ -94,6 +130,7 @@ def application(env,start):
             logging.getLogger('merly.gateway').warning('MERLY_INSIGHTS_DASHBOARD_FAILED')
             return result('503 Service Unavailable',{'error':'insights_unavailable'})
     if env.get('PATH_INFO','').startswith('/api/admin/lessons'):return lesson_api(env,result)
+    if env.get('PATH_INFO')=='/api/admin/settings':return settings_api(env,result)
     if env.get('PATH_INFO')=='/health' and env.get('REQUEST_METHOD')=='GET':return result('200 OK',{'hermes_configured':hermes_client.configured(),'pilot_only':True})
     if env.get('PATH_INFO')=='/api/readiness' and env.get('REQUEST_METHOD')=='GET':
         missing=[k for k in ('HERMES_SALES_ISOLATION_APPROVED','HERMES_CUSTOMER_DATA_APPROVED','HERMES_MODEL_COST_APPROVED') if os.getenv(k)!='1']
@@ -157,6 +194,11 @@ def application(env,start):
                 advisable=fast and bool(customer_listing.positive_rows(answer.get('stock_options')))
                 dialogue.record(sid,message,answer,advisable=advisable)
                 if fast:answer['advice_available']=advisable
+                # Cards on screen: tell the page when to ask for the offer note
+                # (owner settings on /admin; absent = no nudge).
+                if not advise and not nudge and customer_listing.positive_rows(answer.get('stock_options')):
+                    conf=owner_settings.get()
+                    if conf['nudge_enabled'] and (conf['nudge_codes'] or conf['nudge_gifts']):answer['nudge_after']=conf['nudge_after_seconds']
                 # Buttons under the reply: the AI's own choices, else simple rules.
                 if not advise:
                     options=quick_replies.clean(answer.get('suggestions'),9) or quick_replies.for_answer({**answer,'stock_options':original.get('stock_options')})
@@ -174,12 +216,25 @@ def application(env,start):
             # when the AI is limited or fails, and always for the structured probe.
             if advise and not dialogue.claim_advice(sid):return result('409 Conflict',{'error':'nothing_to_advise'})
             if nudge:
-                # Timed nudge after product cards (owner rule): website codes and
-                # gift programs for the models just shown; no AI call; once per session.
-                offers=hermes_client.nudge_offers(sorted(set(data['product_ids'])))
+                # Timed note after product cards (owner settings on /admin):
+                # website codes / gift programs for the models just shown, once per
+                # session. The AI words it; the fixed template is the fallback.
+                conf=owner_settings.get()
+                kinds={k for k,on in (('code',conf['nudge_codes']),('gift',conf['nudge_gifts'])) if on}
+                offers=[o for o in hermes_client.nudge_offers(sorted(set(data['product_ids']))) if o['kind'] in kinds] if conf['nudge_enabled'] and kinds else []
                 if not offers:return result('200 OK',{'nudge':False},token)
                 if not dialogue.claim_nudge(sid):return result('409 Conflict',{'error':'already_nudged'})
-                return deliver({'reply':nudge_text(offers),'engine':'promotions-nudge','nudge':True,'answer_mode':'native','needs_clarification':False,'lookup_incomplete':False})
+                text,usage=nudge_text(offers),None
+                if conf['nudge_ai']:
+                    with fast_limits.slot('AI') as available:
+                        reservation=state.reserve_checked(sid) if available else {'available':False}
+                        if reservation['available']:
+                            try:
+                                reply=hermes_client.chat(nudge_task(offers),'merly-sales:web:'+sid,cid,advise=True)
+                                usage=reply.get('_usage')
+                                if nudge_faithful(reply['reply'],offers):text=reply['reply'];state.save(sid,reply['conversation_id'])
+                            except hermes_client.HermesError as exc:usage=getattr(exc,'usage',None)
+                return deliver({'reply':text,'engine':'promotions-nudge','nudge':True,'answer_mode':'native','needs_clarification':False,'lookup_incomplete':False},{'usage':usage} if usage else None)
             scope=None if advise else data if probe else explicit_stock.parse(data['message'])
             def shortcut():
                 with fast_limits.slot('STOCK') as available:

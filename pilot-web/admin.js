@@ -185,6 +185,21 @@
     return c;
   }
 
+  // ---- Owner settings (tin nhắc ưu đãi)
+  async function settings() {
+    const f = $('settings'); let d;
+    try { const r = await fetch('/api/admin/settings', { headers: { Authorization: 'Bearer ' + key }, cache: 'no-store' }); if (!r.ok) throw new Error(); d = await r.json(); }
+    catch { $('settings-note').textContent = 'Chưa tải được cài đặt.'; return; }
+    for (const [k, v] of Object.entries(d.settings)) { const i = f.elements[k]; if (!i) continue; if (i.type === 'checkbox') i.checked = v; else i.value = v; }
+  }
+  $('settings').addEventListener('submit', async e => {
+    e.preventDefault(); const f = e.target; const body = {};
+    for (const i of f.querySelectorAll('input[name]')) body[i.name] = i.type === 'checkbox' ? i.checked : Number(i.value);
+    if (!Number.isInteger(body.nudge_after_seconds) || body.nudge_after_seconds < 5 || body.nudge_after_seconds > 60) { $('settings-note').textContent = 'Thời gian 5–60 giây.'; return; }
+    try { const r = await fetch('/api/admin/settings', { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); if (!r.ok) throw new Error(); $('settings-note').textContent = 'Đã lưu lúc ' + new Date().toLocaleTimeString('vi-VN'); }
+    catch { $('settings-note').textContent = 'Lưu chưa được, thử lại.'; }
+  });
+
   async function load() {
     status('Đang tải…');
     let r;
@@ -203,7 +218,7 @@
     bars('models', d.models); bars('outcomes', d.outcomes); bars('topics', d.policy_topics); bars('failures', d.failure_reasons, { warn: true }); bars('incomplete', d.incomplete_reasons, { warn: true });
     chats('review', d.review_sessions, d.conversations || {}, d.reasons || {});
     chats('recent', d.recent_sessions, d.conversations || {}, d.reasons || {});
-    lessons();
+    lessons(); settings();
     $('footer').textContent = (d.no_data ? 'Chưa có lượt chat nào được ghi. ' : '') + 'Số điện thoại, email và dãy số dài đã được che. Dữ liệu tự xoá sau ' + (d.retention_days || 30) + ' ngày.';
     status('Cập nhật lúc ' + new Date().toLocaleTimeString('vi-VN'));
   }
