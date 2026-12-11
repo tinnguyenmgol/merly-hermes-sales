@@ -9,7 +9,7 @@ LOGGER.setLevel(logging.INFO)
 if not LOGGER.hasHandlers():LOGGER.addHandler(logging.StreamHandler())
 WEB=Path(__file__).resolve().with_name('pilot-web')
 SECURITY=[('X-Content-Type-Options','nosniff'),('Referrer-Policy','no-referrer'),('X-Frame-Options','DENY'),('Permissions-Policy','camera=(), microphone=(), geolocation=()'),('Content-Security-Policy',"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")]
-ASSETS={'/admin':('admin.html','text/html; charset=utf-8'),'/admin.js':('admin.js','application/javascript; charset=utf-8'),'/admin.css':('admin.css','text/css; charset=utf-8'),'/operator':('index.html','text/html; charset=utf-8'),'/':('index.html','text/html; charset=utf-8'),'/pilot.js':('pilot.js','application/javascript; charset=utf-8'),'/pilot.css':('pilot.css','text/css; charset=utf-8')}
+ASSETS={'/admin':('admin.html','text/html; charset=utf-8'),'/admin.js':('admin.js','application/javascript; charset=utf-8'),'/admin.css':('admin.css','text/css; charset=utf-8'),'/operator':('index.html','text/html; charset=utf-8'),'/':('index.html','text/html; charset=utf-8'),'/pilot.js':('pilot.js','application/javascript; charset=utf-8'),'/pilot.css':('pilot.css','text/css; charset=utf-8'),'/favicon.ico':('../public-web/favicon.ico','image/x-icon')}
 ADVISE_MARK='(Khách vừa xem thẻ còn hàng; trợ lý gửi lời tư vấn chọn mẫu và đặt hàng.)'
 ADVISE_TASK=(
  '[Ứng dụng chat gửi, không phải lời khách gõ] Khách vừa bấm chọn size và đã thấy các thẻ còn hàng ở lượt trước '
