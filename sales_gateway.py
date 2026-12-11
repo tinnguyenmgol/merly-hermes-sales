@@ -129,6 +129,14 @@ def application(env,start):
         except (sqlite3.Error,OSError,ValueError):
             logging.getLogger('merly.gateway').warning('MERLY_INSIGHTS_DASHBOARD_FAILED')
             return result('503 Service Unavailable',{'error':'insights_unavailable'})
+    if env.get('PATH_INFO')=='/api/admin/orders' and env.get('REQUEST_METHOD')=='GET':
+        import urllib.parse
+        days=(urllib.parse.parse_qs(env.get('QUERY_STRING',''),max_num_fields=2).get('days') or ['7'])[0]
+        if not (days.isdecimal() and 1<=int(days)<=30):return result('400 Bad Request',{'error':'invalid_range'})
+        try:return result('200 OK',hermes_client.chat_orders(int(days)))
+        except hermes_client.HermesError:
+            logging.getLogger('merly.gateway').warning('MERLY_CHAT_ORDERS_FAILED')
+            return result('503 Service Unavailable',{'error':'orders_unavailable'})
     if env.get('PATH_INFO','').startswith('/api/admin/lessons'):return lesson_api(env,result)
     if env.get('PATH_INFO')=='/api/admin/settings':return settings_api(env,result)
     if env.get('PATH_INFO')=='/health' and env.get('REQUEST_METHOD')=='GET':return result('200 OK',{'hermes_configured':hermes_client.configured(),'pilot_only':True})

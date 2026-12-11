@@ -110,3 +110,11 @@ phí nếu cùng lượng chat chạy model khác.
   dạng `Tên:giá_vào:giá_ra`, cách nhau bằng dấu phẩy.
 - Ước tính chưa trừ giảm giá cache, nên thường cao hơn hoá đơn OpenAI một chút.
 - Lượt tra tồn nhanh theo mã không gọi AI nên không tốn phí.
+
+## Đơn hàng sau khi chat
+
+- Khi khách chat, khung chat trên merlyshoes.com ghi mã phiên chat ẩn danh vào giỏ hàng Haravan của khách (`merly_chat`, thêm `merly_chat_cart=1` nếu khách thêm vào giỏ ngay trong chat). Thông tin có sẵn trên giỏ (ví dụ `merly_partner_code` của hệ thống partner) được đọc lại và giữ nguyên.
+- Haravan chép thông tin đó sang đơn hàng (`note_attributes`). Service `hermes-sales` đọc đơn qua Haravan API (`HARAVAN_ACCESS_TOKEN`, cần quyền đọc đơn hàng) và chỉ trả về số đơn, giá trị, trạng thái huỷ, mã phiên chat. Không trả về tên, số điện thoại hay địa chỉ khách.
+- /admin → Tổng quan → "Đơn hàng sau khi chat". Kết quả được giữ trong bộ nhớ đệm 10 phút; tối đa 30 ngày.
+- Tắt: `MERLY_CHAT_ORDERS_ENABLED=0` trên `hermes-sales`.
+- Deploy cả `hermes-sales` lẫn `sales-gateway`. Chỉ đơn đặt sau khi bản này chạy mới được nhận ra.
