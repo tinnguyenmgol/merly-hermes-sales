@@ -181,6 +181,18 @@ def nudge_offers(product_ids):
         out.append({**clean[0],'kind':o['kind']})
     return out
 
+def chat_orders(days):
+    """Orders carrying the chat's cart attribute (probe reads Haravan; no model call)."""
+    if not configured():raise HermesError('sales_not_approved_or_configured')
+    req=urllib.request.Request('http://hermes-sales:8644/chat-orders',data=json.dumps({'days':days}).encode(),headers={'Authorization':'Bearer '+os.environ['HERMES_SALES_API_KEY'],'Content-Type':'application/json'},method='POST')
+    try:
+        with urllib.request.build_opener(NoRedirect).open(req,timeout=60) as r:raw=r.read(262145)
+        if len(raw)>262144:raise ValueError()
+        data=json.loads(raw)
+        if not isinstance(data,dict):raise ValueError()
+    except Exception:raise HermesError('stock_probe_unavailable') from None
+    return data
+
 def search_catalog(scope):
     """Fixed authenticated catalog-only endpoint; never an inference call."""
     if not configured():raise HermesError('sales_not_approved_or_configured')

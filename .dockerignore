@@ -31,6 +31,7 @@
 !haravan_variants.py
 
 !stock_probe.py
+!chat_orders.py
 
 !direct_stock.py
 

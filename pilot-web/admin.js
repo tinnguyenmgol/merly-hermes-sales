@@ -29,6 +29,7 @@
       [d.product_search_turns, 'lượt tìm/tra hàng'], [d.median_seconds == null ? '—' : d.median_seconds + 's', 'thời gian trả lời (trung vị)'],
       [d.advice_turns || 0, 'lời tư vấn chốt đơn sau khi chọn size']
     ];
+    $('kpis').dataset.visitors = d.visitors || 0;
     $('kpis').replaceChildren(...items.map(([v, l]) => { const k = el('div', 'kpi'); k.append(el('b', '', String(v)), el('span', '', l)); return k; }));
   }
 
@@ -140,6 +141,51 @@
   for (const b of document.querySelectorAll('[data-filter]')) b.addEventListener('click', () => {
     filter = b.dataset.filter; for (const o of document.querySelectorAll('[data-filter]')) o.classList.toggle('on', o === b); chatList();
   });
+
+  // ---- Đơn hàng sau khi chat (đọc đơn Haravan có dấu chat trong giỏ hàng)
+  const vnd = n => Number(n || 0).toLocaleString('vi-VN') + ' đ';
+  async function orders() {
+    const box = $('orders'), tiles = $('orders-kpis'); const span = Math.min(days, 30);
+    box.replaceChildren(el('p', 'empty', 'Đang đọc đơn hàng…')); tiles.replaceChildren();
+    let d;
+    try { const r = await fetch('/api/admin/orders?days=' + span, { headers: { Authorization: 'Bearer ' + key }, cache: 'no-store' }); if (!r.ok) throw new Error(); d = await r.json(); }
+    catch { box.replaceChildren(el('p', 'empty', 'Chưa đọc được đơn hàng từ Haravan, bấm "Tải lại" sau ít phút.')); return; }
+    if (d.enabled === false) { box.replaceChildren(el('p', 'empty', 'Chưa bật đọc đơn hàng (thiếu mã Haravan).')); return; }
+    const visitors = Number($('kpis').dataset.visitors || 0);
+    const items = [
+      [d.chat_orders, 'đơn có chat'], [vnd(d.chat_revenue), 'doanh thu đơn có chat'],
+      [d.added_in_chat, 'đơn thêm vào giỏ ngay trong chat'],
+      [d.web_orders ? Math.round(100 * d.chat_orders / d.web_orders) + '%' : '—', 'trên tổng ' + d.web_orders + ' đơn web'],
+      [visitors ? Math.round(100 * d.chat_orders / visitors) + '%' : '—', 'khách chat ra đơn']
+    ];
+    tiles.replaceChildren(...items.map(([v, l]) => { const k = el('div', 'kpi'); k.append(el('b', '', String(v)), el('span', '', l)); return k; }));
+    let hint = 'Đơn đặt trên web trong ' + (span === 1 ? 'hôm nay' : span + ' ngày') + ' mà khách đã chat với trợ lý trước đó. Đơn huỷ không tính' + (d.cancelled ? ' (' + d.cancelled + ' đơn huỷ)' : '') + '.';
+    if (days > 30) hint += ' Phần đơn hàng chỉ đọc tối đa 30 ngày.';
+    if (d.truncated) hint += ' Quá nhiều đơn, mới đọc được một phần.';
+    $('orders-hint').textContent = hint;
+    box.replaceChildren();
+    if (!d.orders || !d.orders.length) { box.append(el('p', 'empty', 'Chưa có đơn nào sau khi chat. Đơn chỉ được nhận ra từ lúc bản cập nhật này chạy trên web.')); return; }
+    const table = el('table'); const head = el('tr');
+    for (const h of ['Đơn', 'Ngày', 'Giá trị', 'Từ chat', '']) head.append(el('th', '', h));
+    table.append(head);
+    for (const o of d.orders) {
+      const tr = el('tr', o.cancelled ? 'muted' : '');
+      const when = o.created_at ? new Date(o.created_at).toLocaleString('vi-VN', { dateStyle: 'short', timeStyle: 'short' }) : '—';
+      const open = el('button', 'ghost small', 'Xem chat'); open.type = 'button'; open.addEventListener('click', () => showConversation(o.session));
+      tr.append(el('td', '', o.name || String(o.id)), el('td', '', when), el('td', 'n', vnd(o.total) + (o.cancelled ? ' (huỷ)' : '')), el('td', '', o.added_in_chat ? 'Thêm vào giỏ trong chat' : 'Chat rồi tự mua'));
+      const td = el('td'); td.append(open); tr.append(td); table.append(tr);
+    }
+    const wrap = el('div', 'scroll'); wrap.append(table); box.append(wrap);
+  }
+  async function showConversation(session) {
+    showTab('chats'); window.scrollTo(0, 0);
+    if (!chatData.conversations[session]) {
+      try { const r = await fetch('/api/admin/conversation?session=' + session, { headers: { Authorization: 'Bearer ' + key }, cache: 'no-store' }); const d = await r.json(); if (!r.ok || !d.turns || !d.turns.length) throw new Error(); chatData.conversations[session] = d.turns; if (!chatData.all.includes(session)) chatData.all.unshift(session); }
+      catch { $('thread').replaceChildren(el('p', 'empty', 'Đoạn chat của đơn này không còn lưu (dữ liệu chat tự xoá sau 30 ngày).')); document.querySelector('.reader').classList.add('open'); return; }
+    }
+    filter = 'all'; for (const o of document.querySelectorAll('[data-filter]')) o.classList.toggle('on', o.dataset.filter === 'all');
+    openChat(session, true);
+  }
 
   // ---- Tabs (giữ mục đang xem khi tải lại trang)
   const TABS = ['overview', 'chats', 'lessons', 'cost', 'settings'];
@@ -268,7 +314,7 @@
     bars('sizes', d.sizes); bars('colors', d.colors); bars('categories', d.categories); bars('heels', d.heels);
     bars('models', d.models); bars('outcomes', d.outcomes); bars('topics', d.policy_topics); bars('failures', d.failure_reasons, { warn: true }); bars('incomplete', d.incomplete_reasons, { warn: true });
     chats(d);
-    lessons(); settings();
+    lessons(); settings(); orders();
     $('footer').textContent = (d.no_data ? 'Chưa có lượt chat nào được ghi. ' : '') + 'Số điện thoại, email và dãy số dài đã được che. Dữ liệu tự xoá sau ' + (d.retention_days || 30) + ' ngày.';
     status('Cập nhật lúc ' + new Date().toLocaleTimeString('vi-VN'));
   }

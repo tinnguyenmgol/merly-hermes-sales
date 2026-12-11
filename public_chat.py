@@ -50,7 +50,11 @@ def handle(env,start,forward):
     if path=='/api/public/session':
         if env.get('REQUEST_METHOD')!='GET':return result('405 Method Not Allowed',{'error':'method'})
         token=visitor(env) or secrets.token_urlsafe(32)
-        return result('200 OK',{'csrf':csrf(token),'ai_availability':state.availability()},token)
+        import insights
+        # Anonymous chat key (same one /admin shows). The website stores it on the
+        # visitor's cart so an order placed later can be traced back to the chat.
+        ref=insights._session(state.identity('merly_hermes_pilot='+token)[1])
+        return result('200 OK',{'csrf':csrf(token),'ai_availability':state.availability(),'ref':ref},token)
     if env.get('REQUEST_METHOD')!='POST':return result('405 Method Not Allowed',{'error':'method'})
     expected=os.getenv('MERLY_PUBLIC_ORIGIN','https://chat.merlyshoes.com')
     if env.get('HTTP_ORIGIN')!=expected:return result('403 Forbidden',{'error':'origin'})

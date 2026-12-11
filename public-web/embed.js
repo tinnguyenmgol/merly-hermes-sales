@@ -135,6 +135,22 @@
     function refreshCartCount(count){
       for(const n of document.querySelectorAll('a[href="/cart"] span, .count-holder, .cart-count, [data-cart-count]')){if(/^\s*\d+\s*$/.test(n.textContent))n.textContent=String(count);}
     }
+    // Mark the visitor's own Haravan cart with the anonymous chat key. Haravan copies cart
+    // attributes onto the order, so /admin can count orders that came after a chat.
+    // Existing attributes (e.g. partner codes) are read first and sent back unchanged.
+    let chatRef='';
+    async function markCart(extra){
+      if(!chatRef)return;
+      try{
+        const c=await (await fetch('/cart.js',{credentials:'same-origin',cache:'no-store'})).json();
+        const keep=c&&c.attributes&&typeof c.attributes==='object'?c.attributes:{};
+        if(keep.merly_chat===chatRef&&(!extra||keep.merly_chat_cart==='1'))return;
+        const body=new URLSearchParams();
+        for(const [k,v] of Object.entries(keep)){if(typeof k==='string'&&k.length<=64&&(typeof v==='string'||typeof v==='number'))body.append('attributes['+k+']',String(v).slice(0,500));}
+        body.set('attributes[merly_chat]',chatRef);if(extra)body.set('attributes[merly_chat_cart]','1');
+        await fetch('/cart/update.js',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/x-www-form-urlencoded','X-Requested-With':'XMLHttpRequest'},body:body.toString()});
+      }catch{/* tracking is optional */}
+    }
     window.addEventListener('message',async event=>{
       if(event.origin!==CHAT||!frame||event.source!==frame.contentWindow)return;
       const d=event.data;if(!d||typeof d!=='object')return;
@@ -146,7 +162,10 @@
           if(!r.ok)throw new Error('add');
           let count=null;try{const c=await (await fetch('/cart.js',{credentials:'same-origin',cache:'no-store'})).json();if(Number.isSafeInteger(c.item_count)){count=c.item_count;refreshCartCount(count);}}catch{/* count is optional */}
           reply({type:'merly:cart-result',rid,ok:true,item_count:count});
+          markCart(true);
         }catch{reply({type:'merly:cart-result',rid,ok:false});}
+      } else if(d.type==='merly:chat'){
+        if(typeof d.ref==='string'&&/^[0-9a-f]{16}$/.test(d.ref)){chatRef=d.ref;markCart(false);}
       } else if(d.type==='merly:unread'){
         // The chat sent an offer note while closed: a red dot invites a look.
         if(panel.hidden){hideTeaser();button.classList.add('unread');button.setAttribute('aria-label','Mở trợ lý Merly: có tin nhắn ưu đãi mới');}
