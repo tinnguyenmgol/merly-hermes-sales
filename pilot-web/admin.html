@@ -7,9 +7,8 @@
 <script src="/admin.js" defer></script>
 </head>
 <body><main>
-<header><h1>Thống kê trợ lý chat</h1><p>Khách hỏi gì, tìm gì, và tìm gì mà chưa có hàng.</p></header>
-
 <form id="login" autocomplete="off">
+  <h1>Thống kê trợ lý chat</h1>
   <label for="key">Mã truy cập quản trị (PILOT_ACCESS_KEY)</label>
   <input id="key" type="password" minlength="32" required>
   <label class="inline"><input id="remember" type="checkbox"> Ghi nhớ trên thiết bị này</label>
@@ -17,56 +16,88 @@
 </form>
 
 <section id="dashboard" hidden>
-  <div class="toolbar">
-    <div class="range" role="group" aria-label="Khoảng thời gian">
-      <button type="button" data-days="1">Hôm nay</button><button type="button" data-days="7" class="on">7 ngày</button><button type="button" data-days="30">30 ngày</button>
+  <header class="top">
+    <div class="titlebar">
+      <h1>Trợ lý chat Merly</h1>
+      <div class="range" role="group" aria-label="Khoảng thời gian">
+        <button type="button" data-days="1">Hôm nay</button><button type="button" data-days="7" class="on">7 ngày</button><button type="button" data-days="30">30 ngày</button>
+      </div>
+      <button type="button" id="reload" class="ghost" aria-label="Tải lại">Tải lại</button>
+      <button type="button" id="logout" class="ghost">Thoát</button>
     </div>
-    <button type="button" id="reload" class="ghost">Tải lại</button>
-    <button type="button" id="logout" class="ghost">Thoát</button>
-  </div>
+    <nav class="tabs" role="tablist" aria-label="Mục">
+      <button type="button" role="tab" data-tab="overview">Tổng quan</button>
+      <button type="button" role="tab" data-tab="chats">Đoạn chat <span class="count" id="tab-chats"></span></button>
+      <button type="button" role="tab" data-tab="lessons">Dạy bot <span class="count" id="tab-lessons"></span></button>
+      <button type="button" role="tab" data-tab="cost">Chi phí AI <span class="count" id="tab-cost"></span></button>
+      <button type="button" role="tab" data-tab="settings">Tin nhắc ưu đãi</button>
+    </nav>
+  </header>
   <p id="status" role="status" aria-live="polite"></p>
 
-  <div class="kpis" id="kpis"></div>
-
-  <article class="highlight" id="cost-box"><h2>Chi phí AI</h2><p class="hint" id="cost-hint">Ước tính theo số token AI đã dùng (USD). Tra tồn nhanh theo mã không tốn phí AI.</p>
-    <div class="kpis" id="cost-kpis"></div>
-    <div id="cost-compare"></div>
-    <h3>Theo ngày</h3><div id="cost-day" class="bars"></div>
-    <h3>Lượt tốn nhiều nhất</h3><div id="cost-top"></div></article>
-
-  <article class="highlight"><h2>Phễu chốt đơn từ chat</h2><p class="hint">Số khách ở từng bước: bấm lời chào/nút trợ lý → chọn size nhanh → thêm vào giỏ → bấm thanh toán.</p><div id="funnel" class="bars"></div></article>
-
-  <article><h2>Lượt chat theo ngày</h2><div id="per-day" class="bars"></div></article>
-
-  <article class="highlight"><h2>Nhu cầu chưa đáp ứng</h2><p class="hint">Khách tìm nhưng bot không có hàng còn để giới thiệu. Dùng để quyết định nhập/sản xuất.</p>
-    <div id="unmet"></div></article>
-
-  <div class="grid">
-    <article><h2>Khách tìm size</h2><div id="sizes" class="bars"></div></article>
-    <article><h2>Khách tìm màu</h2><div id="colors" class="bars"></div></article>
-    <article><h2>Kiểu giày</h2><div id="categories" class="bars"></div></article>
-    <article><h2>Chiều cao gót</h2><div id="heels" class="bars"></div></article>
-    <article><h2>Mã mẫu được hỏi</h2><div id="models" class="bars"></div></article>
-    <article><h2>Kết quả tra hàng</h2><div id="outcomes" class="bars"></div></article>
-    <article><h2>Câu hỏi chính sách</h2><div id="topics" class="bars"></div></article>
-    <article><h2>Lý do không trả lời được</h2><div id="failures" class="bars"></div></article>
-    <article><h2>Lý do tra kho chưa đủ</h2><div id="incomplete" class="bars"></div></article>
+  <div class="panel" data-panel="overview" role="tabpanel">
+    <div class="kpis" id="kpis"></div>
+    <div class="two">
+      <article><h2>Phễu chốt đơn từ chat</h2><p class="hint">Số khách ở từng bước: bấm lời chào/nút trợ lý → chọn size nhanh → thêm vào giỏ → bấm thanh toán.</p><div id="funnel" class="bars"></div></article>
+      <article><h2>Lượt chat theo ngày</h2><div id="per-day" class="bars"></div></article>
+    </div>
+    <article class="highlight"><h2>Nhu cầu chưa đáp ứng</h2><p class="hint">Khách tìm nhưng bot không có hàng còn để giới thiệu. Dùng để quyết định nhập/sản xuất.</p>
+      <div id="unmet"></div></article>
+    <h2 class="group">Khách tìm gì</h2>
+    <div class="grid">
+      <article><h3>Size</h3><div id="sizes" class="bars"></div></article>
+      <article><h3>Màu</h3><div id="colors" class="bars"></div></article>
+      <article><h3>Kiểu giày</h3><div id="categories" class="bars"></div></article>
+      <article><h3>Chiều cao gót</h3><div id="heels" class="bars"></div></article>
+      <article><h3>Mã mẫu được hỏi</h3><div id="models" class="bars"></div></article>
+      <article><h3>Câu hỏi chính sách</h3><div id="topics" class="bars"></div></article>
+    </div>
+    <h2 class="group">Bot trả lời ra sao</h2>
+    <div class="grid">
+      <article><h3>Kết quả tra hàng</h3><div id="outcomes" class="bars"></div></article>
+      <article><h3>Lý do không trả lời được</h3><div id="failures" class="bars"></div></article>
+      <article><h3>Lý do tra kho chưa đủ</h3><div id="incomplete" class="bars"></div></article>
+    </div>
   </div>
 
-  <article class="highlight" id="settings-box"><h2>Tin nhắc ưu đãi</h2><p class="hint">Sau khi khách thấy thẻ sản phẩm mà chưa thêm vào giỏ, chat gửi một tin về mã giảm giá / quà tặng đang hiển thị trên web cho đúng mẫu đó (tối đa 1 lần mỗi phiên). Thay đổi có hiệu lực ngay.</p>
-    <form id="settings" class="settings">
-      <label><input type="checkbox" name="nudge_enabled"> Bật tin nhắc</label>
-      <label>Gửi sau <input type="number" name="nudge_after_seconds" min="5" max="60" inputmode="numeric"> giây</label>
-      <label><input type="checkbox" name="nudge_codes"> Mã giảm giá</label>
-      <label><input type="checkbox" name="nudge_gifts"> Chương trình tặng kèm</label>
-      <label><input type="checkbox" name="nudge_ai"> AI viết câu nhắc (tắt = dùng câu mẫu)</label>
-      <button type="submit" class="primary">Lưu</button> <small class="hint" id="settings-note"></small>
-    </form></article>
+  <div class="panel" data-panel="chats" role="tabpanel" hidden>
+    <div class="reader">
+      <aside class="chatlist" aria-label="Danh sách đoạn chat">
+        <div class="filter" role="group" aria-label="Lọc đoạn chat">
+          <button type="button" data-filter="all" class="on">Gần đây <span id="n-all"></span></button>
+          <button type="button" data-filter="review">Cần xem lại <span id="n-review"></span></button>
+        </div>
+        <ul id="chatlist"></ul>
+      </aside>
+      <section class="thread" id="thread" aria-live="polite">
+        <p class="empty">Chọn một đoạn chat bên trái để đọc.</p>
+      </section>
+    </div>
+  </div>
 
-  <article class="highlight" id="lessons-box"><h2>Dạy bot</h2><p class="hint">Góp ý trên một đoạn chat bên dưới → AI viết thành nguyên tắc → bấm "Chạy thử" để xem bot trả lời lại → "Bật". Bài học chỉ dạy cách tư vấn; giá, tồn kho, khuyến mãi, chính sách vẫn lấy từ nguồn riêng. <b id="lessons-count"></b></p><div id="lessons"></div></article>
+  <div class="panel" data-panel="lessons" role="tabpanel" hidden>
+    <article class="highlight" id="lessons-box"><h2>Dạy bot</h2><p class="hint">Mở một đoạn chat ở mục "Đoạn chat", góp ý → AI viết thành nguyên tắc → bấm "Chạy thử" để xem bot trả lời lại → "Bật". Bài học chỉ dạy cách tư vấn; giá, tồn kho, khuyến mãi, chính sách vẫn lấy từ nguồn riêng. <b id="lessons-count"></b></p><div id="lessons"></div></article>
+  </div>
 
-  <article><h2>Đoạn chat cần xem lại</h2><p class="hint">Lượt lỗi hoặc bot chưa trả lời trọn.</p><div id="review"></div></article>
-  <article><h2>Đoạn chat gần đây</h2><div id="recent"></div></article>
+  <div class="panel" data-panel="cost" role="tabpanel" hidden>
+    <article class="highlight" id="cost-box"><h2>Chi phí AI</h2><p class="hint" id="cost-hint">Ước tính theo số token AI đã dùng (USD). Tra tồn nhanh theo mã không tốn phí AI.</p>
+      <div class="kpis" id="cost-kpis"></div>
+      <div id="cost-compare"></div>
+      <h3>Theo ngày</h3><div id="cost-day" class="bars"></div>
+      <h3>Lượt tốn nhiều nhất</h3><div id="cost-top"></div></article>
+  </div>
+
+  <div class="panel" data-panel="settings" role="tabpanel" hidden>
+    <article class="highlight" id="settings-box"><h2>Tin nhắc ưu đãi</h2><p class="hint">Sau khi khách thấy thẻ sản phẩm mà chưa thêm vào giỏ, chat gửi một tin về mã giảm giá / quà tặng đang hiển thị trên web cho đúng mẫu đó (tối đa 1 lần mỗi phiên). Thay đổi có hiệu lực ngay.</p>
+      <form id="settings" class="settings">
+        <label><input type="checkbox" name="nudge_enabled"> Bật tin nhắc</label>
+        <label>Gửi sau <input type="number" name="nudge_after_seconds" min="5" max="60" inputmode="numeric"> giây</label>
+        <label><input type="checkbox" name="nudge_codes"> Mã giảm giá</label>
+        <label><input type="checkbox" name="nudge_gifts"> Chương trình tặng kèm</label>
+        <label><input type="checkbox" name="nudge_ai"> AI viết câu nhắc (tắt = dùng câu mẫu)</label>
+        <div><button type="submit" class="primary">Lưu cài đặt</button> <small class="hint" id="settings-note"></small></div>
+      </form></article>
+  </div>
 
   <footer id="footer"></footer>
 </section>

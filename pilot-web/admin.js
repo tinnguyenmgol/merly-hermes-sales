@@ -41,6 +41,7 @@
       [usd(c.per_turn_usd, 5), 'mỗi lượt gọi AI (' + (c.ai_turns || 0) + ' lượt)'],
       [c.ai_median_seconds == null ? '—' : c.ai_median_seconds + 's', 'thời gian AI trả lời (trung vị)']
     ];
+    $('tab-cost').textContent = c.total_usd == null ? '' : usd(c.total_usd, 2);
     $('cost-kpis').replaceChildren(...tiles.map(([v, l]) => { const k = el('div', 'kpi'); k.append(el('b', '', String(v)), el('span', '', l)); return k; }));
     const price = c.price_per_m || {};
     let hint = 'Model ' + (c.model || '—') + ' · $' + (price.input ?? '—') + ' / $' + (price.output ?? '—') + ' cho 1 triệu token vào / ra. Ước tính theo token, chưa trừ giảm giá cache nên thường cao hơn hoá đơn thật một chút.';
@@ -91,24 +92,67 @@
     box.append(table);
   }
 
-  function chats(id, sessions, conversations, reasons) {
-    const box = $(id); box.replaceChildren();
-    const list = (sessions || []).filter(s => conversations[s] && conversations[s].length);
-    if (!list.length) { box.append(el('p', 'empty', 'Chưa có')); return; }
+  // ---- Đoạn chat: danh sách bên trái, nội dung bên phải (điện thoại: bấm vào để mở, nút quay lại)
+  let chatData = { all: [], review: new Set(), conversations: {}, reasons: {} }, filter = 'all', current = '';
+  function chats(d) {
+    const conv = d.conversations || {};
+    const review = (d.review_sessions || []).filter(s => conv[s] && conv[s].length);
+    const all = [...new Set([...(d.recent_sessions || []), ...review])].filter(s => conv[s] && conv[s].length);
+    chatData = { all, review: new Set(review), conversations: conv, reasons: d.reasons || {} };
+    $('n-all').textContent = all.length; $('n-review').textContent = review.length;
+    $('tab-chats').textContent = review.length ? review.length + ' cần xem' : (all.length || '');
+    $('tab-chats').classList.toggle('alert', review.length > 0);
+    if (current && !conv[current]) current = '';
+    if (!current && all.length && !matchMedia('(max-width: 820px)').matches) current = review[0] || all[0];
+    chatList();
+    if (current) openChat(current, false); else $('thread').replaceChildren(el('p', 'empty', all.length ? 'Chọn một đoạn chat để đọc.' : 'Chưa có đoạn chat nào trong khoảng thời gian này.'));
+  }
+  function chatList() {
+    const ul = $('chatlist'); ul.replaceChildren();
+    const list = filter === 'review' ? chatData.all.filter(s => chatData.review.has(s)) : chatData.all;
+    if (!list.length) { ul.append(el('li', 'empty', filter === 'review' ? 'Không có đoạn chat nào cần xem lại.' : 'Chưa có')); return; }
     for (const s of list) {
-      const turns = conversations[s];
-      const d = el('details'); const sum = el('summary');
-      sum.append(document.createTextNode((turns[0].message || '').slice(0, 80) + ' '), el('small', '', '· ' + turns[0].day + ' · ' + turns.length + ' lượt · ' + s));
-      d.append(sum);
-      for (const t of turns) {
-        const u = el('div', 'msg user'); u.append(el('i', '', 'Khách'), document.createTextNode(t.message || '')); d.append(u);
-        if (t.status !== 'ok') { const e = el('div', 'msg err'); e.append(el('i', '', 'Không trả lời được'), document.createTextNode(reasons[t.reason] || t.reason || '')); d.append(e); }
-        else { const b = el('div', 'msg bot'); b.append(el('i', '', 'Bot' + (t.shown ? ' · ' + t.shown + ' thẻ sản phẩm' : '')), document.createTextNode(t.reply || '')); d.append(b); }
-      }
-      d.append(teachForm(s));
-      box.append(d);
+      const turns = chatData.conversations[s]; const li = el('li');
+      const b = el('button', s === current ? 'on' : ''); b.type = 'button';
+      b.append(el('span', 'first', (turns[0].message || '—').slice(0, 90)));
+      const meta = el('span', 'meta'); meta.append(el('span', '', turns[0].day), el('span', '', turns.length + ' lượt'));
+      const cards = turns.reduce((n, t) => n + (t.shown || 0), 0); if (cards) meta.append(el('span', '', cards + ' thẻ SP'));
+      if (chatData.review.has(s)) meta.append(el('span', 'flag', 'cần xem lại'));
+      b.append(meta); b.addEventListener('click', () => openChat(s, true)); li.append(b); ul.append(li);
     }
   }
+  function openChat(s, scroll) {
+    current = s; chatList();
+    const turns = chatData.conversations[s] || []; const box = $('thread'); box.replaceChildren();
+    const head = el('div', 'thread-head'); const back = el('button', 'ghost back', '← Danh sách'); back.type = 'button';
+    back.addEventListener('click', () => { document.querySelector('.reader').classList.remove('open'); current = ''; chatList(); });
+    head.append(back, el('small', '', turns.length ? turns[0].day + ' · ' + turns.length + ' lượt · mã phiên ' + s : s));
+    box.append(head);
+    for (const t of turns) {
+      const u = el('div', 'msg user'); u.append(el('i', '', 'Khách'), document.createTextNode(t.message || '')); box.append(u);
+      if (t.status !== 'ok') { const e = el('div', 'msg err'); e.append(el('i', '', 'Không trả lời được'), document.createTextNode(chatData.reasons[t.reason] || t.reason || '')); box.append(e); }
+      else { const b = el('div', 'msg bot'); b.append(el('i', '', 'Bot' + (t.shown ? ' · ' + t.shown + ' thẻ sản phẩm' : '')), document.createTextNode(t.reply || '')); box.append(b); }
+    }
+    box.append(teachForm(s));
+    document.querySelector('.reader').classList.add('open');
+    if (scroll && matchMedia('(max-width: 820px)').matches) box.scrollIntoView({ block: 'start' });
+  }
+  for (const b of document.querySelectorAll('[data-filter]')) b.addEventListener('click', () => {
+    filter = b.dataset.filter; for (const o of document.querySelectorAll('[data-filter]')) o.classList.toggle('on', o === b); chatList();
+  });
+
+  // ---- Tabs (giữ mục đang xem khi tải lại trang)
+  const TABS = ['overview', 'chats', 'lessons', 'cost', 'settings'];
+  function showTab(name) {
+    if (!TABS.includes(name)) name = 'overview';
+    for (const p of document.querySelectorAll('[data-panel]')) p.hidden = p.dataset.panel !== name;
+    for (const b of document.querySelectorAll('[data-tab]')) { const on = b.dataset.tab === name; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); }
+    if (location.hash.slice(1) !== name) history.replaceState(null, '', '#' + name);
+  }
+  for (const b of document.querySelectorAll('[data-tab]')) b.addEventListener('click', () => { showTab(b.dataset.tab); window.scrollTo(0, 0); });
+  window.addEventListener('hashchange', () => showTab(location.hash.slice(1)));
+  const fitTop = () => document.documentElement.style.setProperty('--top', (document.querySelector('.top').offsetHeight + 10) + 'px');
+  window.addEventListener('resize', fitTop);
 
   // ---- Dạy bot: góp ý trên hội thoại thật -> bài học (nguyên tắc) -> chạy thử -> bật
   async function api(path, body) {
@@ -133,7 +177,7 @@
     f.append(el('b', '', '✍️ Dạy bot'), t, b, note);
     f.addEventListener('submit', async e => {
       e.preventDefault(); b.disabled = true; note.textContent = 'AI đang viết bài học…';
-      try { await api('/draft', { session, feedback: t.value }); t.value = ''; note.textContent = 'Đã tạo bài học nháp ở mục "Dạy bot" — chạy thử rồi bật.'; lessons(); $('lessons-box').scrollIntoView({ behavior: 'smooth' }); }
+      try { await api('/draft', { session, feedback: t.value }); t.value = ''; note.textContent = 'Đã tạo bài học nháp ở mục "Dạy bot" — chạy thử rồi bật.'; lessons(); showTab('lessons'); window.scrollTo(0, 0); }
       catch (err) { note.textContent = err.message; }
       b.disabled = false;
     });
@@ -147,6 +191,8 @@
     if (!d.lessons.length) box.append(el('p', 'empty', 'Chưa có bài học. Mở một đoạn chat bên dưới và góp ý để dạy bot.'));
     const on = d.lessons.filter(l => l.status === 'active').length;
     $('lessons-count').textContent = on + '/' + d.max_active + ' bài học đang bật';
+    const drafts = d.lessons.filter(l => l.status === 'draft').length;
+    $('tab-lessons').textContent = drafts ? drafts + ' nháp' : on + '/' + d.max_active;
     for (const l of d.lessons) box.append(lessonCard(l));
     clearTimeout(polling);
     if (d.lessons.some(l => l.replay_status === 'running')) polling = setTimeout(lessons, 5000);
@@ -208,12 +254,12 @@
   async function load() {
     status('Đang tải…');
     let r;
-    try { r = await fetch('/api/admin/insights?days=' + days + '&chats=10', { headers: { Authorization: 'Bearer ' + key }, cache: 'no-store' }); }
+    try { r = await fetch('/api/admin/insights?days=' + days + '&chats=20', { headers: { Authorization: 'Bearer ' + key }, cache: 'no-store' }); }
     catch { status('Không kết nối được, thử lại sau.'); return; }
     if (r.status === 401) { logout('Mã truy cập không đúng.'); return; }
     if (!r.ok) { status('Chưa tải được thống kê (mã ' + r.status + ').'); return; }
     const d = await r.json();
-    $('login').hidden = true; $('dashboard').hidden = false;
+    $('login').hidden = true; $('dashboard').hidden = false; fitTop();
     kpis(d);
     cost(d.ai_cost);
     bars('per-day', d.per_day);
@@ -221,8 +267,7 @@
     unmet(d.unmet_demand || []);
     bars('sizes', d.sizes); bars('colors', d.colors); bars('categories', d.categories); bars('heels', d.heels);
     bars('models', d.models); bars('outcomes', d.outcomes); bars('topics', d.policy_topics); bars('failures', d.failure_reasons, { warn: true }); bars('incomplete', d.incomplete_reasons, { warn: true });
-    chats('review', d.review_sessions, d.conversations || {}, d.reasons || {});
-    chats('recent', d.recent_sessions, d.conversations || {}, d.reasons || {});
+    chats(d);
     lessons(); settings();
     $('footer').textContent = (d.no_data ? 'Chưa có lượt chat nào được ghi. ' : '') + 'Số điện thoại, email và dãy số dài đã được che. Dữ liệu tự xoá sau ' + (d.retention_days || 30) + ' ngày.';
     status('Cập nhật lúc ' + new Date().toLocaleTimeString('vi-VN'));
@@ -244,5 +289,6 @@
   });
   $('reload').addEventListener('click', load);
   $('logout').addEventListener('click', () => logout());
+  showTab(location.hash.slice(1));
   if (key) load();
 })();
