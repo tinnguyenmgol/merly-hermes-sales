@@ -98,6 +98,35 @@ def lesson_api(env,result):
     except (sqlite3.Error,OSError):
         LOGGER.warning('MERLY_LESSONS_FAILED');return result('503 Service Unavailable',{'error':'lessons_unavailable'})
 
+def handbook_api(env,result):
+    """Owner "Sổ tay phối đồ" API (behind the admin key): list (+ resync), AI draft
+    from notes, edit, switch on/off, delete. Changes are pushed to hermes-sales."""
+    import handbook
+    path=env.get('PATH_INFO');method=env.get('REQUEST_METHOD');push=hermes_client.push_handbook
+    try:
+        if path=='/api/admin/handbook' and method=='GET':
+            state=handbook.sync(push)
+            return result('200 OK',{'topics':handbook.listing(),'sync':state})
+        if method!='POST':return result('405 Method Not Allowed',{'error':'post_required'})
+        if env.get('CONTENT_TYPE','').split(';')[0]!='application/json':return result('415 Unsupported Media Type',{'error':'json_required'})
+        n=int(env.get('CONTENT_LENGTH','0'))
+        if not 0<n<=32768:return result('413 Content Too Large',{'error':'body_limit'})
+        data=json.loads(env['wsgi.input'].read(n))
+        if not isinstance(data,dict):raise ValueError()
+        if path=='/api/admin/handbook/draft':return result('200 OK',handbook.draft(data.get('notes'),hermes_client.write_lesson,data.get('title') or ''))
+        tid=data.get('id')
+        if type(tid) is not int or tid<1:raise ValueError()
+        if path=='/api/admin/handbook/edit':return result('200 OK',{**handbook.edit(tid,data,push),'sync':handbook.status()})
+        if path=='/api/admin/handbook/status':return result('200 OK',{**handbook.set_status(tid,data.get('status'),push),'sync':handbook.status()})
+        if path=='/api/admin/handbook/delete':
+            handbook.delete(tid,push);return result('200 OK',{'deleted':tid,'sync':handbook.status()})
+        return result('404 Not Found',{'error':'not_found'})
+    except handbook.Invalid as exc:return result('404 Not Found' if str(exc)=='not_found' else '400 Bad Request',{'error':str(exc),**({'detail':exc.detail} if exc.detail else {})})
+    except (ValueError,TypeError,KeyError):return result('400 Bad Request',{'error':'invalid_request'})
+    except hermes_client.HermesError as exc:return result('503 Service Unavailable',{'error':'writer_unavailable','reason':str(exc)[:40]})
+    except (sqlite3.Error,OSError):
+        LOGGER.warning('MERLY_HANDBOOK_FAILED');return result('503 Service Unavailable',{'error':'handbook_unavailable'})
+
 def application(env,start):
     def result(code,data,cookie=None):
         body=json.dumps(data,ensure_ascii=False).encode();headers=[('Content-Type','application/json; charset=utf-8'),('Content-Length',str(len(body))),('Cache-Control','no-store'),('X-Content-Type-Options','nosniff')]
@@ -138,6 +167,7 @@ def application(env,start):
             logging.getLogger('merly.gateway').warning('MERLY_CHAT_ORDERS_FAILED')
             return result('503 Service Unavailable',{'error':'orders_unavailable'})
     if env.get('PATH_INFO','').startswith('/api/admin/lessons'):return lesson_api(env,result)
+    if env.get('PATH_INFO','').startswith('/api/admin/handbook'):return handbook_api(env,result)
     if env.get('PATH_INFO')=='/api/admin/settings':return settings_api(env,result)
     if env.get('PATH_INFO')=='/health' and env.get('REQUEST_METHOD')=='GET':return result('200 OK',{'hermes_configured':hermes_client.configured(),'pilot_only':True})
     if env.get('PATH_INFO')=='/api/readiness' and env.get('REQUEST_METHOD')=='GET':

@@ -1,4 +1,4 @@
-"""MCP2 stdio server: five fixed read-only Merly tools, no arbitrary execution."""
+"""MCP2 stdio server: six fixed read-only Merly tools, no arbitrary execution."""
 import asyncio,json,sys
 from pathlib import Path
 from mcp.server import Server

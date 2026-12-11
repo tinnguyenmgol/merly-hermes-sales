@@ -13,14 +13,22 @@ def make_server(address=('0.0.0.0',8644)):
             raw=json.dumps(body,ensure_ascii=False).encode()
             self.send_response(code);self.send_header('Content-Type','application/json');self.send_header('Content-Length',str(len(raw)));self.send_header('Cache-Control','no-store');self.end_headers();self.wfile.write(raw)
         def do_POST(self):
-            if self.path not in ('/stock','/catalog-search','/discover','/nudge','/chat-orders'):return self.send(404,{'error':'not_found'})
+            if self.path not in ('/stock','/catalog-search','/discover','/nudge','/chat-orders','/handbook'):return self.send(404,{'error':'not_found'})
             if not hmac.compare_digest(self.headers.get('Authorization','').encode(),('Bearer '+key).encode()):return self.send(401,{'error':'unauthorized'})
             self.connection.settimeout(15)
             try:
                 if self.headers.get('Content-Type','').split(';')[0]!='application/json':raise ValueError()
                 n=int(self.headers.get('Content-Length','0'))
-                if not 0<n<=4096:raise ValueError()
+                if not 0<n<=(262144 if self.path=='/handbook' else 4096):raise ValueError()
                 data=json.loads(self.rfile.read(n))
+                if self.path=='/handbook':
+                    # Owner-approved handbook pushed by the gateway (admin key holder only).
+                    import handbook_store
+                    if not isinstance(data,dict) or set(data)!={'topics'}:raise ValueError()
+                    try:saved=handbook_store.save(data['topics'])
+                    except handbook_store.Invalid as exc:return self.send(400,{'error':str(exc)})
+                    except OSError:return self.send(503,{'error':'handbook_write_failed'})
+                    return self.send(200,{'version':saved,'topics':len(data['topics'])})
                 if self.path=='/chat-orders':
                     if not isinstance(data,dict) or set(data)!={'days'} or type(data['days']) is not int or not 1<=data['days']<=30:raise ValueError()
                 elif self.path=='/nudge':

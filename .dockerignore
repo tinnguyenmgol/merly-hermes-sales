@@ -84,6 +84,8 @@
 !insights.py
 !insights_report.py
 !lessons.py
+!handbook.py
+!handbook_store.py
 !owner_settings.py
 !learning-service/
 !learning-service/learning_store.py

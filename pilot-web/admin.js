@@ -187,8 +187,63 @@
     openChat(session, true);
   }
 
+  // ---- Sổ tay phối đồ: ghi chú của chủ shop -> AI soạn mục -> sửa -> bật; bot mở đúng mục khi cần
+  const HB_ERRORS = {
+    notes_length: 'Ghi chú cần 20–6000 ký tự.', no_money_or_percent: 'Sổ tay không ghi giá, số tiền hay phần trăm — khuyến mãi và giá lấy từ nguồn riêng.',
+    no_links_or_phones: 'Sổ tay không chứa link hoặc số điện thoại.', title_length: 'Tiêu đề cần 3–80 ký tự.', description_length: '"Dùng khi" cần 10–200 ký tự.',
+    body_length: 'Nội dung cần 40–4000 ký tự.', too_many_active: 'Đã bật đủ 30 mục, hãy tắt bớt.', writer_invalid: 'AI soạn chưa đúng dạng, thử ghi chú rõ hơn.',
+    writer_unavailable: 'AI chưa soạn được, thử lại sau.', not_handbook: 'Ghi chú này không phải kiến thức phối đồ/tư vấn', not_found: 'Không tìm thấy mục này.'
+  };
+  async function hbApi(path, body) {
+    const opt = { headers: { Authorization: 'Bearer ' + key }, cache: 'no-store' };
+    if (body) { opt.method = 'POST'; opt.headers['Content-Type'] = 'application/json'; opt.body = JSON.stringify(body); }
+    const r = await fetch('/api/admin/handbook' + path, opt); const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error((HB_ERRORS[data.error] || data.error || ('mã ' + r.status)) + (data.detail ? ' — ' + data.detail : ''));
+    return data;
+  }
+  function hbSync(s) {
+    const n = $('hb-sync'); if (!s) return;
+    n.className = 'hint' + (s.in_sync ? '' : ' warn');
+    n.textContent = s.in_sync ? s.active + '/' + s.max_active + ' mục đang bật, bot đã nhận bản mới nhất' + (s.synced_at ? ' (' + new Date(s.synced_at * 1000).toLocaleString('vi-VN') + ')' : '') + '.'
+      : '⚠️ Bot chưa nhận bản mới nhất (' + (s.error || 'đang chờ') + '). Bấm "Tải lại" để gửi lại.';
+    $('tab-handbook').textContent = s.active ? String(s.active) : '';
+  }
+  async function handbookLoad() {
+    const box = $('hb-list'); let d;
+    try { d = await hbApi(''); } catch (err) { box.replaceChildren(el('p', 'empty', 'Chưa tải được: ' + err.message)); return; }
+    hbSync(d.sync); box.replaceChildren();
+    if (!d.topics.length) box.append(el('p', 'empty', 'Chưa có mục nào. Ghi ý của anh/chị ở trên rồi bấm "AI soạn mục".'));
+    for (const t of d.topics) box.append(hbCard(t));
+  }
+  function hbCard(t) {
+    const c = el('div', 'lesson hb ' + t.status);
+    const head = el('div', 'lesson-head'); head.append(el('span', 'badge ' + t.status, STATUS[t.status] || t.status), el('small', '', 'Cập nhật ' + new Date(t.updated * 1000).toLocaleString('vi-VN')));
+    const title = el('input'); title.value = t.title; title.maxLength = 80; title.setAttribute('aria-label', 'Tiêu đề');
+    const desc = el('input'); desc.value = t.description; desc.maxLength = 200; desc.setAttribute('aria-label', 'Dùng khi');
+    const body = el('textarea'); body.value = t.body; body.maxLength = 4000; body.rows = 10; body.setAttribute('aria-label', 'Nội dung');
+    const lab = (text, input) => { const l = el('label', 'field'); l.append(el('span', '', text), input); return l; };
+    c.append(head, lab('Tiêu đề', title), lab('Dùng khi (bot đọc dòng này để biết lúc nào mở mục)', desc), lab('Nội dung', body));
+    const notes = el('details'); notes.append(el('summary', '', 'Ghi chú gốc'), el('p', 'hint pre', t.notes)); c.append(notes);
+    const row = el('div', 'actions'); const msg = el('small', 'hint', '');
+    const act = (label, fn, cls) => { const b = el('button', cls || '', label); b.type = 'button'; b.addEventListener('click', async () => { b.disabled = true; try { const r = await fn(); if (r && r.sync) hbSync(r.sync); handbookLoad(); } catch (err) { msg.textContent = err.message; b.disabled = false; } }); row.append(b); };
+    act('Lưu sửa', () => hbApi('/edit', { id: t.id, title: title.value, description: desc.value, body: body.value }));
+    if (t.status === 'active') act('Tắt', () => hbApi('/status', { id: t.id, status: 'off' }));
+    else act('Bật', () => hbApi('/status', { id: t.id, status: 'active' }), 'primary');
+    act('Xoá', () => confirm('Xoá mục "' + t.title + '"?') ? hbApi('/delete', { id: t.id }) : Promise.resolve(), 'danger');
+    c.append(row, msg);
+    if (t.status === 'draft') c.append(el('p', 'hint', 'Đọc lại, sửa nếu cần rồi bấm "Bật" — bot chỉ dùng mục đang bật.'));
+    return c;
+  }
+  $('hb-form').addEventListener('submit', async e => {
+    e.preventDefault(); const b = $('hb-form').querySelector('button'); const note = $('hb-note');
+    b.disabled = true; note.textContent = 'AI đang soạn mục…';
+    try { await hbApi('/draft', { notes: $('hb-notes').value, title: $('hb-title').value }); $('hb-notes').value = ''; $('hb-title').value = ''; note.textContent = 'Đã soạn bản nháp bên dưới — đọc lại rồi bấm "Bật".'; handbookLoad(); }
+    catch (err) { note.textContent = err.message; }
+    b.disabled = false;
+  });
+
   // ---- Tabs (giữ mục đang xem khi tải lại trang)
-  const TABS = ['overview', 'chats', 'lessons', 'cost', 'settings'];
+  const TABS = ['overview', 'chats', 'lessons', 'handbook', 'cost', 'settings'];
   function showTab(name) {
     if (!TABS.includes(name)) name = 'overview';
     for (const p of document.querySelectorAll('[data-panel]')) p.hidden = p.dataset.panel !== name;
@@ -314,7 +369,7 @@
     bars('sizes', d.sizes); bars('colors', d.colors); bars('categories', d.categories); bars('heels', d.heels);
     bars('models', d.models); bars('outcomes', d.outcomes); bars('topics', d.policy_topics); bars('failures', d.failure_reasons, { warn: true }); bars('incomplete', d.incomplete_reasons, { warn: true });
     chats(d);
-    lessons(); settings(); orders();
+    lessons(); settings(); orders(); handbookLoad();
     $('footer').textContent = (d.no_data ? 'Chưa có lượt chat nào được ghi. ' : '') + 'Số điện thoại, email và dãy số dài đã được che. Dữ liệu tự xoá sau ' + (d.retention_days || 30) + ' ngày.';
     status('Cập nhật lúc ' + new Date().toLocaleTimeString('vi-VN'));
   }

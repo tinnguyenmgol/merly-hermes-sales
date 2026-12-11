@@ -323,6 +323,44 @@
           }
         }
       }
+    },
+    "/tools/style_guide": {
+      "post": {
+        "operationId": "style_guide",
+        "summary": "Read Merly's owner-approved style handbook (Sổ tay phối đồ): how to match shoes with outfits, colours, occasions, foot shapes, and which questions to ask the customer. Call it when the customer asks for styling/outfit/colour/occasion advice or is unsure what to choose; pass topic from the STYLE_HANDBOOK index in your instructions (omit topic to get the index). Advice only: it never contains products, stock, prices or promotions — recommend concrete models only from search_products.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "topic": {
+                    "type": "string",
+                    "description": "Topic name from the STYLE_HANDBOOK index, e.g. phoi-mau-giay.",
+                    "minLength": 1,
+                    "maxLength": 60
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Approved handbook section or index; inspect status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        }
+      }
     }
   }
 }

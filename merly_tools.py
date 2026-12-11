@@ -183,7 +183,21 @@ def get_promotions(data):
     return {'status':'reference_only','offers':[promotions.public(o) for o in offers[:12]],'eligibility_confirmed':False,'stacking_confirmed':False,
             'note':'Giá cuối cùng tính ở bước thanh toán; không cộng dồn nếu Haravan không cho phép.'}
 
-TOOLS={f.__name__:f for f in [search_products,quote_variant,size_guide,get_policy,get_promotions]}
+def style_guide(data):
+    """Owner-approved style handbook (Hermes-skill style): no topic -> index,
+    topic -> that section. Advice only: never products, stock, prices or offers."""
+    validate(data,{'topic':(str,1,60)})
+    import handbook_store
+    try:topics=handbook_store.load()
+    except handbook_store.Invalid:return {'status':'source_unavailable'}
+    index=[{'topic':t['slug'],'title':t['title'],'description':t['description']} for t in topics]
+    if not topics:return {'status':'not_configured','topics':[]}
+    match=next((t for t in topics if t['slug']==data.get('topic')),None)
+    if match is None:return {'status':'approved','topics':index,**({'topic_not_found':data['topic']} if 'topic' in data else {})}
+    return {'status':'approved','topic':match['slug'],'title':match['title'],'text':match['body'],
+            'note':'Kiến thức tư vấn do chủ shop Merly duyệt. Không chứa sản phẩm, giá, tồn kho hay khuyến mãi: mẫu cụ thể chỉ lấy từ search_products.'}
+
+TOOLS={f.__name__:f for f in [search_products,quote_variant,size_guide,get_policy,get_promotions,style_guide]}
 def dispatch(name,data):
     if name not in TOOLS:raise Invalid('unknown_tool')
     if isinstance(data,dict):data=dict(data)

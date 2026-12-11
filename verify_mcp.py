@@ -10,7 +10,7 @@ async def main():
     async with stdio_client(params) as (read,write):
         async with ClientSession(read,write,read_timeout_seconds=15) as session:
             await session.initialize();listing=await session.list_tools()
-            expected={'search_products','quote_variant','size_guide','get_policy','get_promotions'}
+            expected={'search_products','quote_variant','size_guide','get_policy','get_promotions','style_guide'}
             assert {t.name for t in listing.tools}==expected
             assert all(t.annotations.read_only_hint is True for t in listing.tools)
             result=await session.call_tool('size_guide',{'size':39})
@@ -21,6 +21,9 @@ async def main():
             assert payload['chart'][0]['size']==43
             blocked=await session.call_tool('size_guide',{'size':True})
             assert blocked.is_error
-            print('PASS_REAL_MCP initialize, exactly five read-only tools, size39=24.5cm,26.5cm=size43, invalid arguments rejected')
+            result=await session.call_tool('style_guide',{})
+            payload=result.structured_content or json.loads(result.content[0].text)
+            assert payload['status'] in ('not_configured','approved') and isinstance(payload['topics'],list)
+            print('PASS_REAL_MCP initialize, exactly six read-only tools (incl. style_guide), size39=24.5cm,26.5cm=size43, invalid arguments rejected')
             print('NOT_TESTED Hermes model reasoning/live sales dialogue')
 if __name__=='__main__':asyncio.run(main())

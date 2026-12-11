@@ -1,7 +1,7 @@
 """Signed startup inventory for dedicated sales runtime. Not OS sandboxing."""
 import hashlib,hmac,json,os,time
 from pathlib import Path
-NAMES={'mcp__merly__'+name for name in ('search_products','quote_variant','size_guide','get_policy','get_promotions')}
+NAMES={'mcp__merly__'+name for name in ('search_products','quote_variant','size_guide','get_policy','get_promotions','style_guide')}
 class AuditError(ValueError):pass
 
 def digest(record,key):

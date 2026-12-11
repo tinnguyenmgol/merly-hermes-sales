@@ -5,7 +5,7 @@ from urllib.parse import urlsplit
 class HermesError(Exception):pass
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self,*a,**kw):return None
-EXPECTED={'mcp__merly__'+name for name in ('search_products','quote_variant','size_guide','get_policy','get_promotions')}
+EXPECTED={'mcp__merly__'+name for name in ('search_products','quote_variant','size_guide','get_policy','get_promotions','style_guide')}
 
 PROVIDER_REASONS=('provider_billing','provider_auth','provider_model_unavailable','provider_rate_limit','provider_unavailable','agent_error','not_available')
 
@@ -104,8 +104,8 @@ def chat(message,user,previous_response_id='',advise=False,lessons=None):
     try:knowledge,revision,approved=policy_knowledge.context(Path(__file__).parent)
     except policy_knowledge.InvalidKnowledge:raise HermesError('knowledge_context_invalid') from None
     reference_context=dialogue.size_reference_context(dialogue.sid(user))
-    import lessons as owner_lessons
-    payload['instructions']+=turn_contract.runtime_context()+reference_context+knowledge+owner_lessons.context(lessons)
+    import lessons as owner_lessons,handbook
+    payload['instructions']+=turn_contract.runtime_context()+reference_context+knowledge+owner_lessons.context(lessons)+handbook.context()
     snapshot=json.loads(knowledge.rsplit('\n',1)[-1])
     reference_links=[u for row in snapshot['policies'] for u in row.get('website_reference',{}).get('customer_links',[])]
     model=os.getenv('HERMES_SALES_MODEL_ALIAS','')
@@ -180,6 +180,16 @@ def nudge_offers(product_ids):
             clean[0]['code']=o['code']
         out.append({**clean[0],'kind':o['kind']})
     return out
+
+def push_handbook(topics):
+    """Send the owner's active handbook topics to hermes-sales (style_guide reads them)."""
+    if not configured():raise HermesError('sales_not_approved_or_configured')
+    req=urllib.request.Request('http://hermes-sales:8644/handbook',data=json.dumps({'topics':topics},ensure_ascii=False).encode(),headers={'Authorization':'Bearer '+os.environ['HERMES_SALES_API_KEY'],'Content-Type':'application/json'},method='POST')
+    try:
+        with urllib.request.build_opener(NoRedirect).open(req,timeout=15) as r:data=json.loads(r.read(4097))
+        if not isinstance(data,dict) or not isinstance(data.get('version'),str):raise ValueError()
+    except Exception:raise HermesError('handbook_sync_failed') from None
+    return data['version']
 
 def chat_orders(days):
     """Orders carrying the chat's cart attribute (probe reads Haravan; no model call)."""
