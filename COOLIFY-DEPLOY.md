@@ -118,3 +118,10 @@ phí nếu cùng lượng chat chạy model khác.
 - /admin → Tổng quan → "Đơn hàng sau khi chat". Kết quả được giữ trong bộ nhớ đệm 10 phút; tối đa 30 ngày.
 - Tắt: `MERLY_CHAT_ORDERS_ENABLED=0` trên `hermes-sales`.
 - Deploy cả `hermes-sales` lẫn `sales-gateway`. Chỉ đơn đặt sau khi bản này chạy mới được nhận ra.
+
+## Sổ tay phối đồ (style_guide)
+
+- /admin → "Sổ tay phối đồ": chủ shop ghi ý → AI soạn mục (tiêu đề, "Dùng khi", nội dung) → sửa → Bật. Mục đang bật được `sales-gateway` gửi sang `hermes-sales` (`POST /handbook` trên cổng nội bộ 8644), lưu ở `handbook.json` cạnh `CATALOG_CACHE_PATH` (đổi bằng `MERLY_HANDBOOK_PATH`).
+- Mỗi lượt chat bot chỉ nhận mục lục; nội dung từng mục được mở khi cần bằng công cụ chỉ-đọc `style_guide` (công cụ MCP thứ 6). Bot và khách không ghi được vào sổ tay.
+- Khi deploy, `hermes-sales` tự thêm `style_guide` vào danh sách công cụ được phép của volume cũ (chỉ khi danh sách đang đúng 5 công cụ cũ; có bản sao lưu `config.before-style-guide-tool-*.yaml`).
+- Deploy cả `hermes-sales` và `sales-gateway`. Nếu /admin báo "Bot chưa nhận bản mới nhất", bấm "Tải lại" để gửi lại.

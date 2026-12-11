@@ -29,6 +29,7 @@
       <button type="button" role="tab" data-tab="overview">Tổng quan</button>
       <button type="button" role="tab" data-tab="chats">Đoạn chat <span class="count" id="tab-chats"></span></button>
       <button type="button" role="tab" data-tab="lessons">Dạy bot <span class="count" id="tab-lessons"></span></button>
+      <button type="button" role="tab" data-tab="handbook">Sổ tay phối đồ <span class="count" id="tab-handbook"></span></button>
       <button type="button" role="tab" data-tab="cost">Chi phí AI <span class="count" id="tab-cost"></span></button>
       <button type="button" role="tab" data-tab="settings">Tin nhắc ưu đãi</button>
     </nav>
@@ -77,6 +78,19 @@
         <p class="empty">Chọn một đoạn chat bên trái để đọc.</p>
       </section>
     </div>
+  </div>
+
+  <div class="panel" data-panel="handbook" role="tabpanel" hidden>
+    <article class="highlight"><h2>Sổ tay phối đồ</h2>
+      <p class="hint">Kiến thức để bot tư vấn phối đồ, phối màu, chọn dáng giày theo dịp và dáng chân. Mỗi lượt chat bot chỉ thấy mục lục (tiêu đề + "Dùng khi"), khi khách hỏi đúng chủ đề mới mở nội dung mục đó, nên sổ tay dài cũng không tốn thêm chi phí. Không ghi tên mẫu, giá hay khuyến mãi: bot tự tìm mẫu còn hàng phù hợp.</p>
+      <p class="hint" id="hb-sync" role="status"></p>
+      <form id="hb-form" class="teach">
+        <b>Thêm mục mới</b>
+        <input id="hb-title" maxlength="80" placeholder="Chủ đề (không bắt buộc), vd: Giày đi đám cưới">
+        <textarea id="hb-notes" rows="6" maxlength="6000" placeholder="Ghi ý của anh/chị, viết tự nhiên. Vd: váy đỏ thì đi giày kem, nude hoặc đen bóng; chân bè nên chọn mũi vuông gót vuông; đi đám cưới đứng lâu thì gót 5cm là vừa… Có thể dán nội dung bài viết trên web Merly."></textarea>
+        <button type="submit">AI soạn mục</button> <small class="hint" id="hb-note"></small>
+      </form>
+      <div id="hb-list"></div></article>
   </div>
 
   <div class="panel" data-panel="lessons" role="tabpanel" hidden>

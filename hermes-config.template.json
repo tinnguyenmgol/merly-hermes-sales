@@ -70,7 +70,8 @@
           "quote_variant",
           "size_guide",
           "get_policy",
-          "get_promotions"
+          "get_promotions",
+          "style_guide"
         ]
       },
       "env": {

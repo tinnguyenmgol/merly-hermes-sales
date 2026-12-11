@@ -24,7 +24,7 @@ def test_guidance_delivered_without_new_tool_or_router(approved,monkeypatch):
     assert 'không xin điện thoại/địa chỉ' in prompt
     assert 'link sản phẩm từ nguồn/thẻ' in prompt
     assert 'KHÔNG phải dữ kiện hàng hóa hay câu bắt buộc' in prompt
-    assert len(c.EXPECTED)==5 and not any('order' in name for name in c.EXPECTED)
+    assert len(c.EXPECTED)==6 and not any('order' in name for name in c.EXPECTED)
 
 @pytest.mark.parametrize('text',[
  'Em đã tìm được lựa chọn trong các thẻ. Chị muốn chọn một mẫu hay xem thêm ạ?',

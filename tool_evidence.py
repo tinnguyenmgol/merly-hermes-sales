@@ -9,7 +9,8 @@ STATUSES={
  'mcp__merly__quote_variant':{'ok','partial_inventory'},
  'mcp__merly__get_policy':{'approved'},
  'mcp__merly__size_guide':{'reference_only','needs_staff_review'},
- 'mcp__merly__get_promotions':{'reference_only'}}
+ 'mcp__merly__get_promotions':{'reference_only'},
+ 'mcp__merly__style_guide':{'approved','not_configured'}}
 
 def usable(call,output,started):
     try:
@@ -57,6 +58,7 @@ def usable(call,output,started):
         if name=='mcp__merly__get_policy' and status=='approved':return isinstance(data.get('text'),str)
         if name=='mcp__merly__size_guide' and status=='reference_only':return isinstance(data.get('chart'),list)
         if name=='mcp__merly__get_promotions' and status=='reference_only':return isinstance(data.get('offers'),list)
+        if name=='mcp__merly__style_guide':return isinstance(data.get('text'),str) or isinstance(data.get('topics'),list)
         return True
     except (ValueError,TypeError,KeyError,AttributeError):return False
 

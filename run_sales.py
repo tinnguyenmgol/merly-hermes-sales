@@ -20,6 +20,23 @@ def save_sales_config(path,before,config,label):
     if hermes_yaml.safe_load(path.read_text())!=config:raise RuntimeError('sales_config_readback_failed')
 
 
+PREVIOUS_MERLY_TOOLS=['search_products','quote_variant','size_guide','get_policy','get_promotions']
+
+def ensure_style_guide_tool(home):
+    """Narrow migration: existing sales volumes allowlist exactly the five old
+    read-only tools; add the read-only style_guide tool. Anything else is left
+    for the startup audit to reject."""
+    import hermes_yaml
+    path=Path(home)/'config.yaml'
+    if path.is_symlink():raise RuntimeError('sales_config_symlink_not_supported')
+    before=path.read_bytes();config=hermes_yaml.safe_load(before.decode())
+    try:include=config['mcp_servers']['merly']['tools']['include']
+    except (KeyError,TypeError):return False
+    if not isinstance(include,list) or sorted(include)!=sorted(PREVIOUS_MERLY_TOOLS):return False
+    config['mcp_servers']['merly']['tools']['include']=include+['style_guide']
+    save_sales_config(path,before,config,'style-guide-tool')
+    return True
+
 def ensure_merly_child_env(home):
     """Narrow migration for existing sales volumes; preserves model/provider/settings."""
     import hermes_yaml
@@ -299,6 +316,7 @@ def main():
     if not (home/'config.yaml').exists():shutil.copy2(ROOT/'hermes-config.template.json',home/'config.yaml')
     if not (home/'SOUL.md').exists():shutil.copy2(ROOT/'SYSTEM-PROMPT.md',home/'SOUL.md')
     ensure_customer_policy_prompt(home)
+    ensure_style_guide_tool(home)
     ensure_merly_child_env(home)
     ensure_sales_model(home)
     ensure_sales_auxiliary(home)

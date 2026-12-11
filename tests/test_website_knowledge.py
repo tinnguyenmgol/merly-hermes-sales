@@ -89,4 +89,4 @@ def test_images_package_curated_loader():
     assert '!website_knowledge.py' in (ROOT/'.dockerignore').read_text()
     for name in ('Dockerfile.hermes','Dockerfile.adapter'):
         assert 'COPY website_knowledge.py policy_knowledge.py' in (ROOT/name).read_text()
-    assert set(tools.TOOLS)=={'search_products','quote_variant','size_guide','get_policy','get_promotions'}
+    assert set(tools.TOOLS)=={'search_products','quote_variant','size_guide','get_policy','get_promotions','style_guide'}
