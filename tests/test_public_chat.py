@@ -122,3 +122,12 @@ def test_public_size_chip_then_advice(public,monkeypatch):
     assert r['status'].startswith('200') and json.loads(r['raw'])['advice'] is True and advised==[True]
     assert req('/api/public/chat','POST',cookie,token,data={'advise':False})['status'].startswith('400')
     assert req('/api/public/chat','POST',cookie,token,data={'message':'x','fast':'yes'})['status'].startswith('400')
+
+def test_favicon_served_on_chat_and_admin(public,monkeypatch):
+    icon=(p.ROOT/'favicon.ico').read_bytes()
+    assert icon[:4]==b'\x00\x00\x01\x00'
+    r=req('/favicon.ico');assert r['status'].startswith('200') and r['headers']['Content-Type']=='image/x-icon' and r['raw']==icon
+    assert b'rel="icon" href="/favicon.ico"' in req('/')['raw']
+    monkeypatch.setenv('MERLY_PUBLIC_CHAT_ENABLED','0')
+    r=req('/favicon.ico');assert r['status'].startswith('200') and r['raw']==icon
+    assert b'rel="icon" href="/favicon.ico"' in req('/admin')['raw']
