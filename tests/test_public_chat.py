@@ -90,7 +90,7 @@ def test_notice_instead_of_checkbox(public):
     assert 'lưu tối đa 30 ngày' in html and 'dữ liệu nhạy cảm' in html
     assert html.index('id="privacy-notice"')>html.index('id="send"')
     js=req('/public.js')['raw'].decode()
-    assert 'JSON.stringify(fast?{message,fast:true}:{message})' in js and 'consent:true' not in js
+    assert 'send(fast?{message,fast:true}:{message}' in js and 'consent:true' not in js
 
 def test_old_already_checked_tabs_still_work(public,monkeypatch):
     monkeypatch.setattr(c,'probe_stock',lambda scope:{'reply':'fixture','model_called':False})

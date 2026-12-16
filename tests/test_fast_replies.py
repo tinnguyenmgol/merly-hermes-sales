@@ -53,8 +53,9 @@ def test_ai_slots_leave_fast_path_available(configured,monkeypatch):
     monkeypatch.setattr(client,'probe_stock',lambda s:{'reply':'SYNTHETIC stock','model_called':False})
     with limits.slot('AI') as a,limits.slot('AI') as b,limits.slot('AI') as c:
         assert a and b and not c
-        assert call('bảo hành bao lâu')['body']['error']=='ai_capacity'
+        r=call('bảo hành bao lâu');assert r['body']['error']=='ai_queued' and r['body']['position']==1
         assert call('mẫu 1514 size38 còn không')['status'].startswith('200')
+        monkeypatch.setenv('MERLY_AI_QUEUE_MAX','0');limits._WAITING.clear()  # line switched off: old busy answer
         r=call('cần tư vấn chọn dáng giày');assert r['body']['error']=='ai_capacity'
     assert count_ai()==0
 

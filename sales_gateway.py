@@ -283,8 +283,15 @@ def application(env,start):
                     if isinstance(direct.get('stock_options'),dict):direct['stock_options']['resolution_path']='direct_haravan'
                     return deliver(direct)
             if scope is not None and (probe or fast or os.getenv('MERLY_STOCK_VIA_AI','1')!='1'):return shortcut()
-            with fast_limits.slot('AI') as available:
-                if not available:return shortcut() if scope is not None else limited('ai_capacity')
+            with fast_limits.queued_slot('AI',sid,join=scope is None) as turn:
+                if not turn['ok']:
+                    if scope is not None:return shortcut()
+                    # In line: tell the page its place; it asks again by itself.
+                    # Not logged per re-ask, only the final outcome counts.
+                    if 'position' in turn:return result('429 Too Many Requests',{'error':'ai_queued','position':turn['position'],'retry_after':turn['retry_after'],'retry_automatically':True})
+                    logging.getLogger('merly.gateway').info('MERLY_AI_QUEUE_GAVE_UP %s',json.dumps({'diagnostic_id':diagnostic_id,'reason':'wait_expired' if turn.get('expired') else 'line_full'}))
+                    return limited('ai_capacity')
+                if turn.get('waited'):logging.getLogger('merly.gateway').info('MERLY_AI_QUEUE_SERVED %s',json.dumps({'diagnostic_id':diagnostic_id,'waited_ms':round(turn['waited']*1000)}))
                 reservation=state.reserve_checked(sid)
                 if not reservation['available']:return shortcut() if scope is not None else limited(reservation['reason'],reservation['retry_after'])
                 try:reply=hermes_client.chat(ADVISE_TASK if advise else data['message'],'merly-sales:web:'+sid,cid,**({'advise':True} if advise else {}))

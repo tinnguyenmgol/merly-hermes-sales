@@ -125,3 +125,27 @@ phí nếu cùng lượng chat chạy model khác.
 - Mỗi lượt chat bot chỉ nhận mục lục; nội dung từng mục được mở khi cần bằng công cụ chỉ-đọc `style_guide` (công cụ MCP thứ 6). Bot và khách không ghi được vào sổ tay.
 - Khi deploy, `hermes-sales` tự thêm `style_guide` vào danh sách công cụ được phép của volume cũ (chỉ khi danh sách đang đúng 5 công cụ cũ; có bản sao lưu `config.before-style-guide-tool-*.yaml`).
 - Deploy cả `hermes-sales` và `sales-gateway`. Nếu /admin báo "Bot chưa nhận bản mới nhất", bấm "Tải lại" để gửi lại.
+
+## Hàng chờ khi nhiều khách hỏi cùng lúc
+
+Khi bot đang bận trả lời đủ số câu cùng lúc (`MERLY_AI_CONCURRENT`, mặc định 2),
+khách tiếp theo không bị từ chối nữa mà được xếp hàng. Trang chat tự hỏi lại
+sau vài giây và báo khách đang ở lượt thứ mấy; khách không cần gửi lại.
+Chờ trong hàng không tốn lượt AI và không bị tính vào giới hạn tin nhắn/phút.
+
+Có thể chỉnh trong Coolify (service **sales-gateway**), không bắt buộc:
+
+| Biến | Mặc định | Ý nghĩa |
+|---|---|---|
+| `MERLY_AI_QUEUE_MAX` | 6 | Số khách tối đa trong hàng (0 = tắt hàng chờ, 0–20) |
+| `MERLY_AI_QUEUE_WAIT` | 40 | Số giây tối đa một khách phải chờ (5–60) |
+
+Quá số người hoặc quá thời gian chờ, khách nhận câu cũ "đợi khoảng một phút rồi gửi lại".
+Câu hỏi tồn kho có mã + size không xếp hàng: bot tra kho trực tiếp như trước.
+
+## Danh mục sản phẩm: chỉ một tiến trình tải từ Haravan
+
+Trong container **hermes-sales**, phần tra kho tải danh mục từ Haravan mỗi 4 phút
+và ghi ra file `CATALOG_CACHE_PATH`; phần công cụ của AI chỉ đọc file đó
+(trước đây cả hai cùng tải và cùng ghi, gấp đôi dữ liệu mạng và ổ đĩa).
+Nếu file không được cập nhật quá 7 phút, phần công cụ AI tự tải để không bị cũ.

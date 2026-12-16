@@ -99,7 +99,7 @@ def test_real_stdio_missing_and_invalid_fields_roundtrip():
     from mcp.client.stdio import StdioServerParameters,stdio_client
     from mcp.client.session import ClientSession
     async def run():
-        code="import asyncio,mcp_server; mcp_server.merly_tools.catalog.start=lambda:None; mcp_server.merly_tools.dispatch=lambda *a:(_ for _ in ()).throw(AssertionError('no source')); asyncio.run(mcp_server.main())"
+        code="import asyncio,mcp_server; mcp_server.merly_tools.catalog.start=lambda **k:None; mcp_server.merly_tools.dispatch=lambda *a:(_ for _ in ()).throw(AssertionError('no source')); asyncio.run(mcp_server.main())"
         params=StdioServerParameters(command=sys.executable,args=['-c',code],cwd=os.getcwd(),env={'PATH':os.environ.get('PATH',''),'PYTHONPATH':os.getcwd(),'PYTHONDONTWRITEBYTECODE':'1'})
         async with stdio_client(params) as (read,write):
             async with ClientSession(read,write) as session:
