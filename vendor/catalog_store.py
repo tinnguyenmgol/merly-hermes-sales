@@ -1,9 +1,13 @@
-"""Public catalog-only disk snapshot. No inventory, tokens or conversations."""
+"""Catalog disk snapshot shared by the two sales processes. Public product
+fields plus price and the stock hint; no tokens, customers or conversations."""
 import json,os,time,tempfile
 from pathlib import Path
 MAX_BYTES=25*1024*1024
 PRODUCT=('id','title','handle','published_at','published_scope','status','options','image','images','product_type')
-VARIANT=('image_id','id','sku','title','option1','option2','option3')
+# price + inventory_quantity: the reading process needs the same rows as the
+# process that downloads (quotes, stock hints); live stock is still checked
+# per location before any answer.
+VARIANT=('image_id','id','sku','title','option1','option2','option3','price','compare_at_price','inventory_quantity')
 
 def path():
     value=os.getenv('CATALOG_CACHE_PATH','').strip()
@@ -31,6 +35,13 @@ def save(products):
         os.replace(temporary,target);temporary=None
     finally:
         if temporary is not None:Path(temporary).unlink(missing_ok=True)
+
+def stamp():
+    """Cheap change marker (mtime, size) of the snapshot file, or None."""
+    target=path()
+    try:info=target.stat() if target is not None else None
+    except OSError:return None
+    return (info.st_mtime_ns,info.st_size) if info else None
 
 def load():
     target=path()

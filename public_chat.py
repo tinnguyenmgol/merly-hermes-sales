@@ -107,9 +107,16 @@ def handle(env,start,forward):
         except Exception:details={}
         if not isinstance(details,dict):details={}
         trace=details.get('diagnostic_id')
-        allowed={'turn_in_progress','daily_budget_limit','ai_minute_limit','stock_rate_limit','ai_capacity','stock_capacity'}
+        allowed={'turn_in_progress','daily_budget_limit','ai_minute_limit','stock_rate_limit','ai_capacity','stock_capacity','ai_queued'}
         code=details.get('error')
-        error={'error':code if isinstance(code,str) and code in allowed else 'request_limited' if captured['status'].startswith('429') else 'unavailable','retry_automatically':False,'error_category':error_category(details)}
+        if code=='ai_queued' and type(details.get('position')) is int and 1<=details['position']<=20:
+            # Waiting in line is not a new question: give the re-ask back to the
+            # visitor's and the site's per-minute counters.
+            refund_turn(token)
+            try:state.refund('PUBLIC')
+            except sqlite3.Error:pass
+            return result(captured['status'],{'error':'ai_queued','position':details['position'],'retry_after':details['retry_after'] if type(details.get('retry_after')) is int and 1<=details['retry_after']<=10 else 4,'retry_automatically':True})
+        error={'error':code if isinstance(code,str) and code in allowed-{'ai_queued'} else 'request_limited' if captured['status'].startswith('429') else 'unavailable','retry_automatically':False,'error_category':error_category(details)}
         retry=details.get('retry_after')
         if type(retry) is int and 1<=retry<=86400:error['retry_after']=retry
         if isinstance(trace,str) and re.fullmatch(r'[0-9a-f]{16}',trace):error['diagnostic_id']=trace
@@ -130,6 +137,12 @@ def allow_turn(token):
         bucket.append(now)
         while len(_RATE)>256:_RATE.popitem(last=False)
         return True
+
+def refund_turn(token):
+    key=hashlib.sha256(token.encode()).digest()
+    with _LOCK:
+        bucket=_RATE.get(key)
+        if bucket:bucket.pop()
 
 _EVENTS=OrderedDict()
 def allow_event(token):

@@ -107,3 +107,12 @@ def resource(bucket):
             db.execute('INSERT INTO rate_calls VALUES(?,?)',(bucket,now))
             return {'available':True}
     finally:db.close()
+
+@serialized
+def refund(bucket):
+    """Give back the newest per-minute call (a re-ask while waiting in line)."""
+    if bucket not in ('PUBLIC','STOCK'):raise ValueError('invalid_resource')
+    db=database()
+    try:
+        with db:db.execute('DELETE FROM rate_calls WHERE rowid=(SELECT rowid FROM rate_calls WHERE bucket=? ORDER BY ts DESC LIMIT 1)',(bucket,))
+    finally:db.close()

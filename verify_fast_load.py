@@ -41,7 +41,7 @@ with tempfile.TemporaryDirectory(prefix='merly-fast-load-',dir=os.getenv('TMPDIR
                     assert all((status==200 and body.get('reply')=='SYNTHETIC inventory' and body.get('model_called') is False) or (status==429 and body.get('error')=='stock_capacity') for status,body,_ in rows),rows
                     assert any(status==200 for status,_,_ in rows)
                     blocked=await post(sessions[0],'địa chỉ shop')
-                    assert blocked[0]==429 and blocked[1]['error']=='daily_budget_limit'
+                    assert blocked[0]==429 and blocked[1]['error']=='daily_budget_limit',blocked
                     stock=await post(sessions[0],'mẫu 1514 38 còn màu gì')
                     assert stock[0]==200 and stock[1]['model_called'] is False
                     return rows,blocked,stock

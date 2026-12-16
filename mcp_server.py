@@ -83,7 +83,8 @@ async def call_tool(ctx,params):
 
 server=Server('merly-sales',version='0.1.0',on_list_tools=list_tools,on_call_tool=call_tool)
 async def main():
-    merly_tools.catalog.start()
+    # The stock probe downloads the catalog; this process reads its snapshot.
+    merly_tools.catalog.start(leader=False)
     async with stdio_server() as (read,write):
         await server.run(read,write,server.create_initialization_options())
 if __name__=='__main__':asyncio.run(main())
