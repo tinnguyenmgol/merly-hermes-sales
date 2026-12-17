@@ -13,7 +13,7 @@ def make_server(address=('0.0.0.0',8644)):
             raw=json.dumps(body,ensure_ascii=False).encode()
             self.send_response(code);self.send_header('Content-Type','application/json');self.send_header('Content-Length',str(len(raw)));self.send_header('Cache-Control','no-store');self.end_headers();self.wfile.write(raw)
         def do_POST(self):
-            if self.path not in ('/stock','/catalog-search','/discover','/nudge','/chat-orders','/handbook'):return self.send(404,{'error':'not_found'})
+            if self.path not in ('/stock','/catalog-search','/discover','/nudge','/chat-orders','/handbook','/report'):return self.send(404,{'error':'not_found'})
             if not hmac.compare_digest(self.headers.get('Authorization','').encode(),('Bearer '+key).encode()):return self.send(401,{'error':'unauthorized'})
             self.connection.settimeout(15)
             try:
@@ -21,6 +21,12 @@ def make_server(address=('0.0.0.0',8644)):
                 n=int(self.headers.get('Content-Length','0'))
                 if not 0<n<=(262144 if self.path=='/handbook' else 4096):raise ValueError()
                 data=json.loads(self.rfile.read(n))
+                if self.path=='/report':
+                    # Full stock report behind the compact one the AI read (cards need it).
+                    import stock_compact
+                    if not isinstance(data,dict) or set(data)!={'ref'} or not isinstance(data['ref'],str):raise ValueError()
+                    report=stock_compact.load(data['ref'])
+                    return self.send(200,{'stock_report':report}) if report else self.send(404,{'error':'report_expired'})
                 if self.path=='/handbook':
                     # Owner-approved handbook pushed by the gateway (admin key holder only).
                     import handbook_store

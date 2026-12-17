@@ -77,6 +77,10 @@ def wire_feedback(result):
 async def call_tool(ctx,params):
     result,error=await asyncio.to_thread(invoke,params.name,params.arguments if params.arguments is not None else {})
     result=wire_feedback(result)
+    if params.name=='search_products' and not error:
+        # The model reads a compact stock report; the gateway fetches the full one for cards.
+        import stock_compact
+        result=await asyncio.to_thread(stock_compact.for_model,result)
     from tool_payload import missing_size_feedback
     if result==missing_size_feedback():return t.CallToolResult(content=[],structuredContent=result,isError=False)
     return t.CallToolResult(content=[t.TextContent(text=json.dumps(result,ensure_ascii=False))],structuredContent=result,isError=error)

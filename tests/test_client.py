@@ -102,3 +102,14 @@ def test_failed_run_carries_fixed_provider_reason(approved,monkeypatch,message,r
     monkeypatch.setattr(c,'audit',lambda:True);monkeypatch.setattr(c,'request',lambda *a:data)
     with pytest.raises(c.HermesError,match='turn_not_completed') as info:c.chat('hello','x')
     assert info.value.provider_reason==reason and info.value.response_status=='failed'
+
+
+def test_reasoning_effort_defaults_low_and_is_owner_adjustable(monkeypatch):
+    import hermes_client
+    monkeypatch.delenv('MERLY_REASONING_EFFORT',raising=False)
+    assert hermes_client.reasoning_effort()=='low'
+    monkeypatch.setenv('MERLY_REASONING_EFFORT','Medium');assert hermes_client.reasoning_effort()=='medium'
+    monkeypatch.setenv('MERLY_REASONING_EFFORT','default');assert hermes_client.reasoning_effort() is None
+    monkeypatch.setenv('MERLY_REASONING_EFFORT','ultra-think')
+    import pytest
+    with pytest.raises(hermes_client.HermesError):hermes_client.reasoning_effort()
