@@ -81,6 +81,7 @@ try:
  assert any(m.get('content')=='OFFLINE_CONTEXT_ACK' for m in visible)
  system='\n'.join(m['content'] for m in second if m['role']=='system' and isinstance(m.get('content'),str))
  assert all(x in system for x in ('MERLY_DIALOGUE_CONTRACT_BEGIN','TRUSTED_RUNTIME_CONTEXT_JSON','measurement_help'))
+ assert all(x.get('reasoning_effort')=='low' for x in seen),'customer turns must ask the model for low reasoning effort'
  assert {t['function']['name'] for t in seen[-1]['tools']}=={'mcp__merly__'+n for n in ('search_products','quote_variant','get_policy','get_promotions','size_guide','style_guide')}
  assert any(m['role']=='tool' and '09:30' in m.get('content','') for m in seen[-1]['messages'])
  d=chat('TRIGGER_PROTOCOL_FIXTURE');assert d['reply']=='OFFLINE_RECOVERY_ACK?' and d['answer_mode']=='native'

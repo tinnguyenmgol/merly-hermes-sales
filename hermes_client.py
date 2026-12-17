@@ -110,6 +110,8 @@ def chat(message,user,previous_response_id='',advise=False,lessons=None):
     reference_links=[u for row in snapshot['policies'] for u in row.get('website_reference',{}).get('customer_links',[])]
     model=os.getenv('HERMES_SALES_MODEL_ALIAS','')
     if model:payload['model']=model
+    effort=reasoning_effort()
+    if effort:payload['model_options']={'reasoning_effort':effort}
     payload['_request_timeout']=min(45,max(1,deadline-time.monotonic()))
     spent={'input_tokens':0,'output_tokens':0,'calls':0,'missing':0}
     def counted(path,body=None):
@@ -247,6 +249,17 @@ def final_text(data):
     text=''.join(p['text'] for p in content if isinstance(p,dict) and p.get('type')=='output_text' and isinstance(p.get('text'),str))
     if not text.strip() or len(text)>12000:raise HermesError('invalid_answer')
     return text
+
+REASONING_EFFORTS=('none','minimal','low','medium','high')
+def reasoning_effort():
+    """How long the model thinks before each step of a customer turn.
+    Thinking is written out token by token and was most of each step's output
+    (650-1,800 tokens for a few-line reply), so 'low' answers sooner. Set
+    MERLY_REASONING_EFFORT=default to fall back to Hermes' own setting."""
+    raw=os.getenv('MERLY_REASONING_EFFORT','low').strip().lower()
+    if raw=='default':return None
+    if raw not in REASONING_EFFORTS:raise HermesError('invalid_agent_settings')
+    return raw
 
 def write_lesson(instructions,text):
     """One model call that turns owner feedback into a lesson draft (admin only)."""
