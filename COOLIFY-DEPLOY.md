@@ -149,3 +149,8 @@ Trong container **hermes-sales**, phần tra kho tải danh mục từ Haravan m
 và ghi ra file `CATALOG_CACHE_PATH`; phần công cụ của AI chỉ đọc file đó
 (trước đây cả hai cùng tải và cùng ghi, gấp đôi dữ liệu mạng và ổ đĩa).
 Nếu file không được cập nhật quá 7 phút, phần công cụ AI tự tải để không bị cũ.
+
+## Tốc độ trả lời của AI
+
+- **Mức suy nghĩ**: mỗi câu khách gửi được yêu cầu `reasoning_effort: low`. Trước đây khoảng 79% chữ AI viết ra là phần suy nghĩ ẩn. Muốn quay về mức mặc định của Hermes thì đặt `MERLY_REASONING_EFFORT=default` trên **sales-gateway**. Các giá trị cho phép: `none`, `minimal`, `low`, `medium`, `high`.
+- **Kết quả tra kho gọn cho AI**: AI chỉ đọc bản gọn, không có link ảnh, link trang của mẫu không khớp, hay danh sách cửa hàng hết hàng lặp lại. Bản đầy đủ được giữ 15 phút trong `stock-reports/`, cạnh `CATALOG_CACHE_PATH`. Gateway lấy lại bản đầy đủ để vẽ thẻ sản phẩm và kiểm tra, nên thẻ không thay đổi. Phải deploy **cả hermes-sales và sales-gateway**.

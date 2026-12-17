@@ -116,7 +116,7 @@ def chat(message,user,previous_response_id='',advise=False,lessons=None):
     spent={'input_tokens':0,'output_tokens':0,'calls':0,'missing':0}
     def counted(path,body=None):
         data=request(path,body)
-        if path=='/responses':add_usage(spent,data)
+        if path=='/responses':add_usage(spent,data);expand_stock_reports(data)
         return data
     try:data=counted('/responses',payload)
     except HermesError as exc:
@@ -142,6 +142,35 @@ def chat(message,user,previous_response_id='',advise=False,lessons=None):
     answer['approved_policy_topics']=approved
     return answer
 
+
+def fetch_report(ref):
+    """Full stock report behind a compact one the model read (stock_compact)."""
+    req=urllib.request.Request('http://hermes-sales:8644/report',data=json.dumps({'ref':ref}).encode(),headers={'Authorization':'Bearer '+os.environ['HERMES_SALES_API_KEY'],'Content-Type':'application/json'},method='POST')
+    try:
+        with urllib.request.build_opener(NoRedirect).open(req,timeout=8) as r:raw=r.read(524289)
+        if len(raw)>524288:return None
+        report=json.loads(raw).get('stock_report')
+    except Exception:return None
+    import stock_compact
+    return report if isinstance(report,dict) and stock_compact.ref_of(report)==ref else None
+
+def expand_stock_reports(data):
+    """Put the full report back in place of each compact one, before any
+    evidence check or card. A report that cannot be fetched stays compact and
+    then fails the same checks a broken report always failed (no cards, safe reply)."""
+    from tool_payload import unpack
+    items=data.get('output') if isinstance(data,dict) else None
+    if not isinstance(items,list):return
+    names={i.get('call_id'):i.get('name') for i in items if isinstance(i,dict) and i.get('type')=='function_call'}
+    for item in items:
+        if not isinstance(item,dict) or item.get('type')!='function_call_output' or names.get(item.get('call_id'))!='mcp__merly__search_products':continue
+        try:result=unpack(item.get('output'),'mcp__merly__search_products')
+        except (TypeError,ValueError):continue
+        report=result.get('stock_report') if isinstance(result,dict) else None
+        ref=report.get('full_report_ref') if isinstance(report,dict) else None
+        if not isinstance(ref,str):continue
+        full=fetch_report(ref)
+        if full is not None:item['output']=json.dumps({**result,'stock_report':full},ensure_ascii=False)
 
 def probe_stock(scope,timeout=30):
     """Compose-only private endpoint, authenticated; no inference request."""
